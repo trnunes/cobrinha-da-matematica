@@ -1,12 +1,14 @@
 # 🐍 Cobrinha da Matemática
 
-Um joguinho de navegador para crianças de **7–8 anos** (2º ano do EF I) praticarem
-**adição e subtração** (e um pouco de multiplicação no Desafio). A criança guia uma
-cobrinha amigável e come a bolha com a resposta certa. Rodadas de 60 segundos,
-linguagem gentil em português, e **zero arquivos de imagem/som** — toda a arte é
-desenhada por código.
+Um joguinho de navegador (estilo *slither.io*) para crianças de **7–8 anos** (2º ano
+do EF I) praticarem **adição e subtração** (e um pouco de multiplicação no Desafio). A
+criança guia uma cobrinha por um mundo grande, **come bolhas para crescer** e, de vez em
+quando, aparece um **desafio de matemática** com bolhas numeradas perto dela — acertar dá
+um **super crescimento**. Sem cronômetro: cresça o quanto quiser. Linguagem gentil em
+português e **zero arquivos de imagem/som** — toda a arte é desenhada por código.
 
-Construído conforme o `Cobrinha-da-Matematica-PRD.md` (a fonte da verdade).
+> Histórico: a v1 (na branch `main`) era baseada em rodadas de 60s. Esta versão
+> (`feature/slither-arena`) é a releitura slither com colisões configuráveis.
 
 ---
 
@@ -14,18 +16,36 @@ Construído conforme o `Cobrinha-da-Matematica-PRD.md` (a fonte da verdade).
 
 ```bash
 npm install
-npm run dev        # servidor de desenvolvimento (http://localhost:5173)
+npm run dev          # http://localhost:5173
+npm run dev:host     # também acessível na rede local (celular no mesmo Wi-Fi)
 ```
 
 Outros comandos:
 
 ```bash
-npm run build      # checagem de tipos (tsc) + build de produção (Vite) -> dist/
-npm run preview    # serve o build de produção localmente
-npm test           # testes do núcleo (determinismo + regras de matemática)
+npm run build        # checagem de tipos (tsc) + build de produção (Vite) -> dist/
+npm run preview      # serve o build de produção
+npm test             # testes do núcleo (determinismo, matemática, colisões…)
 ```
 
 Requisitos: Node 18+ (testado em Node 22). Sem backend, roda 100% offline no navegador.
+
+---
+
+## Como se joga
+
+- **Mover:** setas / **WASD**, ou **arraste** o dedo (ou o mouse) em qualquer lugar da arena.
+- **Crescer:** coma as **bolhas comuns** espalhadas pelo mundo (+1 cada).
+- **Desafio:** de tempos em tempos aparece uma conta (ex.: *"Quanto é 8 + 6?"*) e quatro
+  **bolhas numeradas surgem perto da cobrinha**. Comer a certa dá um **grande impulso**
+  de crescimento; errar é gentil (só não cresce). Ignorar não tem punição.
+- **Colisões (configuráveis):** na tela inicial dá para escolher se as **paredes** são
+  *Mortais* ou *Suaves* e se a cobrinha *bate no próprio corpo* — para testar qual
+  combinação funciona melhor.
+- **Pausar:** **P** / **ESC** ou o botão de pausa. No pause dá para **Continuar**,
+  **Terminar e ver resultado** ou **Voltar ao início**.
+
+O recorde de cada nível (a **maior cobrinha**) fica salvo no aparelho (`localStorage`).
 
 ---
 
@@ -39,80 +59,49 @@ Requisitos: Node 18+ (testado em Node 22). Sem backend, roda 100% offline no nav
 
 ## Arquitetura (o ponto importante)
 
-O jogo é single-player, mas foi construído sobre um **núcleo de simulação
-headless e autoritativo** para que multiplayer (v2) seja *aditivo*, não um
-reescrito. São cinco "costuras" (PRD §7):
+Mantém o **núcleo de simulação headless e autoritativo** da v1, para que multiplayer
+(v2) seja *aditivo*. As cinco "costuras" (PRD §7) continuam:
 
-1. **Núcleo headless** — `src/core/Simulation.ts` (`step(dt, commands[])` avança um
-   `WorldState`). TypeScript puro, **determinístico**, sem Phaser/DOM.
-2. **Estado serializável** — `src/core/WorldState.ts` é dado puro (snapshot-ável,
-   JSON-friendly).
-3. **Input como comandos** — `src/core/commands.ts`. O render nunca muta o estado;
-   ele envia comandos.
-4. **Costura de transporte** — `src/net/Transport.ts` + `LocalTransport.ts`. A
-   `GameScene` fala **só** com um `Transport`. Em v2 entra um `SocketTransport`.
-5. **Timestep fixo + interpolação** — a sim roda a 30 Hz; o Phaser renderiza na taxa
-   do display e **interpola entre os dois últimos snapshots** (já hoje, localmente).
+1. **Núcleo headless** — `src/core/Simulation.ts` (`step(dt, commands[])`). TypeScript
+   puro, **determinístico**, sem Phaser/DOM. Movimento, colisões, comida, desafio e
+   pontuação vivem aqui.
+2. **Estado serializável** — `src/core/WorldState.ts` (dado puro, snapshot-ável).
+3. **Input como comandos** — `src/core/commands.ts`.
+4. **Costura de transporte** — `src/net/{Transport,LocalTransport}.ts`. A `GameScene`
+   fala **só** com um `Transport`. v2: `SocketTransport`.
+5. **Timestep fixo + interpolação** — sim a 30 Hz; o Phaser renderiza e interpola entre
+   os dois últimos snapshots. A **câmera segue a cobrinha** pelo mundo grande, e as
+   bolhas de comida fora da tela são *culled* (não desenhadas) — render barato no celular.
 
-**Regra de ouro:** nada em `src/core/` importa Phaser ou DOM. A camada de render só
-desenha snapshots e encaminha comandos.
+**Regra de ouro:** nada em `src/core/` importa Phaser ou DOM.
 
 ### Estrutura de pastas
 
 ```
 src/
-  main.ts                    # boot do Phaser
-  styles.css                 # viewport mobile (touch-action, dvh, safe-area)
+  main.ts · styles.css
   core/                      # SIMULAÇÃO HEADLESS — sem Phaser/DOM
-    Simulation.ts            # step(dt, commands) -> WorldState
-    WorldState.ts            # estado puro + SimConfig
-    commands.ts              # SteerCommand / BoostCommand
-    rng.ts                   # PRNG determinístico (mulberry32)
+    Simulation.ts            # createWorld + step + quit
+    WorldState.ts            # estado puro + SimConfig (mundo, comida, desafio, colisão)
+    commands.ts · rng.ts
     rules/
       movement.ts            # heading + trilha (trail-following)
-      collision.ts           # círculos + paredes "macias"
-      spawning.ts            # posicionamento das bolhas
-      MathChallenge.ts       # geração de perguntas + distratores (3 níveis)
+      collision.ts           # paredes soft/mortais, auto-colisão, comer comida/respostas
+      spawning.ts            # comida no mundo + respostas perto da cobrinha
+      food.ts (em spawning)  # campo de comida mantido no alvo
+      challenge.ts           # máquina de estados do desafio (idle ⇄ ativo) + boost
+      MathChallenge.ts       # perguntas + distratores (3 níveis)
       scoring.ts             # multiplicador, estrelas
-    core.test.ts             # determinismo + regras de matemática
-  net/                       # costura de transporte (a ponte do multiplayer)
-    Transport.ts             # interface: sendCommand(), onSnapshot()
-    LocalTransport.ts        # roda a Simulation em processo (MVP)
+    core.test.ts             # determinismo, matemática, comida, desafio, colisões
+  net/  Transport.ts  LocalTransport.ts
   game/                      # camada Phaser (renderiza snapshots, envia comandos)
-    GameConfig.ts  constants.ts  types.ts  util.ts
+    GameConfig.ts constants.ts types.ts util.ts
     assets/GeneratedAssets.ts
-    scenes/   BootScene  StartScene  GameScene  GameOverScene
-    entities/ SnakeView  AnswerBubbleView  FloatingText  ParticleBurst
-    systems/  ResponsiveLayoutSystem  InputSystem  LocalProgress
-    ui/       ButtonFactory  TextStyles  Layout  OrientationOverlay
+    scenes/   BootScene StartScene GameScene GameOverScene
+    entities/ SnakeView FoodLayer AnswerBubbleView FloatingText ParticleBurst
+    systems/  ResponsiveLayoutSystem InputSystem LocalProgress
+    ui/       ButtonFactory TextStyles Layout OrientationOverlay
 ```
-
----
-
-## O que tem no jogo (MVP)
-
-- **3 níveis:** Começando (+/− até 10), Praticando (+/− até 20), Desafio (+/−/× fáceis).
-- **Rodada de 60s**, uma pergunta por vez, 4 bolhas (1 certa + 3 distratores plausíveis).
-- **Pontuação** com sequência e multiplicador (x1→x4, "Super sequência!"), **estrelas**
-  no final e **recorde por nível** salvo no `localStorage`.
-- **Falha gentil (§5):** paredes macias (a cobrinha desliza), sem morte por colisão,
-  comprimento mínimo. **A rodada só termina pelo cronômetro.**
-- **Feedback alegre** no acerto ("+10", "Muito bem!", partículas, pulso na cabeça) e
-  **gentil** no erro ("Quase!", "A resposta era X", laranja suave — nunca vermelho).
-- **Responsivo e touch-first**, com dica de orientação no retrato.
-
-### Controles
-
-- **Desktop:** setas ou **WASD** para mover; **P** ou **ESC** para pausar.
-- **Touch/mouse:** **arraste** em qualquer lugar da arena para guiar a cobrinha; botão
-  de pausa (≥56px) no canto. **Totalmente jogável sem teclado.**
-
-### Suporte mobile
-
-- Phaser Scale **FIT + CENTER_BOTH** em uma resolução lógica de **960×640**.
-- CSS com `100dvh`, `touch-action: none`, `overscroll-behavior: none` e `safe-area`.
-- Bolhas maiores no celular (raio 44/46/50). HUD simplificado em telas pequenas.
-- Overlay de orientação em retrato com **"Jogar assim mesmo"**. Pausa ao trocar de aba.
 
 ---
 
@@ -128,33 +117,27 @@ src/
 decimais/frações/multi-passo; distratores plausíveis e sem repetição; a resposta certa
 sempre está presente.
 
+> **Nota pedagógica:** como a matemática agora é um *bônus periódico* (e não toda bolha),
+> a criança resolve **menos contas por minuto** que na v1 — em troca de mais diversão e
+> menos pressão. A frequência é um botão fácil de ajustar em `constants.ts`
+> (`CHALLENGE_INTERVAL_SECONDS`).
+
 ---
 
 ## Verificação
 
-- `npm test` cobre o núcleo: **determinismo** (mesma seed + comandos ⇒ mesmo estado),
-  as **invariantes de matemática** dos 3 níveis, pontuação/estrelas, paredes macias e o
-  fim-só-no-cronômetro.
-- QA visual (PRD §11): rode `npm run dev` e use o **modo de emulação de dispositivos**
-  do navegador nos viewports desktop 1280×800, tablet 1024×768, celular paisagem
-  844×390 e retrato 390×844.
+- `npm test` cobre o núcleo: **determinismo**, invariantes de **matemática**, pontuação,
+  **crescimento por comida**, **boost do desafio** e as **colisões configuráveis**
+  (paredes mortais terminam a run; paredes suaves prendem; auto-colisão respeita o
+  "pescoço" e o liga/desliga).
+- QA visual (PRD §11): `npm run dev` + modo de emulação de dispositivos do navegador.
 
----
+## Limitações conhecidas / próximos passos
 
-## Limitações conhecidas / fora do MVP
-
-- Sem multiplayer, backend, contas, ranking online ou save na nuvem.
-- Sem sons e sem sprites externos (arte é primitiva/vetorial por código).
-- Sem divisão, frações, decimais, negativos ou problemas com texto.
-- Colisão com o próprio corpo está **desativada** de propósito (público infantil).
-
-## Próximos passos (v2)
-
-- Implementar `SocketTransport` (mesma interface), hospedar a `Simulation` no Node e
-  adicionar **predição no cliente** sobre a interpolação que já existe.
-- Salas privadas por código (turma/família) — sem chat aberto, sem dados pessoais (LGPD).
-- Passe de "skin" trocando as texturas por sprites (as chaves de textura já isolam isso).
-- Sons, dificuldade adaptativa, power-ups.
+- Sem multiplayer/back-end ainda (a costura está pronta: implementar `SocketTransport`).
+- Densidade de comida e tamanho do mundo são fixos em `constants.ts` — ajustar conforme
+  os testes.
+- Possível v-próxima: zoom/minimapa, mais variedade de comida, dificuldade adaptativa.
 
 ---
 

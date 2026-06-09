@@ -47,6 +47,12 @@ export class LocalTransport implements Transport {
     this.paused = paused;
   }
 
+  quit(): void {
+    this.sim.quit();
+    this.running = false;
+    this.emit();
+  }
+
   sendCommand(cmd: Command): void {
     this.pending.push(cmd);
   }
@@ -69,7 +75,7 @@ export class LocalTransport implements Transport {
       steps++;
       this.emit();
 
-      if (this.sim.state.phase === "ended") {
+      if (this.sim.state.phase === "dead") {
         this.running = false;
         break;
       }

@@ -2,6 +2,32 @@
 
 Todas as mudanças relevantes deste projeto são registradas aqui.
 
+## [Unreleased] — branch `feature/slither-arena` — Slither redesign
+
+Reworks the game from timed rounds into a slither.io-style loop, keeping the §7
+headless/deterministic core + transport architecture intact.
+
+### Changed / added
+
+- **Big world + camera:** the snake now roams a large world (≈2600×2600) with the camera
+  following it; scrolling grid background and view-culled food rendering for performance.
+- **Plain food orbs:** scattered across the world; eating them grows the snake steadily.
+- **Math as a periodic bonus:** a challenge appears from time to time and four numbered
+  answer orbs spawn **near the snake**; a correct answer gives a big growth boost, a wrong
+  one is gentle, ignoring it is free. (See `core/rules/challenge.ts`.)
+- **Configurable collisions (for A/B testing):** start screen toggles for walls
+  (*Suaves*/*Mortais*) and self-collision (*Não bate*/*Bate*). Self-collision ignores a
+  "neck grace". Collisions — not a timer — end a run; a "Terminar" button ends it when no
+  death is possible. (`core/rules/collision.ts`, `CollisionConfig`.)
+- **No time limit:** runs end on a crash (or "Terminar"); personal best is the **longest
+  snake** per level. End screen shows length, score, math accuracy and a gentle crash
+  message ("Você bateu na parede!" / "A cobrinha se enrolou!").
+- New core tests for food growth, the challenge boost, and every collision mode; new
+  textures (scrolling grid tile, food orb); `npm run dev:host` to play from a phone on the
+  LAN.
+
+---
+
 ## [1.0.0] — 2026-06-08 — MVP
 
 Primeira versão jogável, construída a partir do `Cobrinha-da-Matematica-PRD.md`.

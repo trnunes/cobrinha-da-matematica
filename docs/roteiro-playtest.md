@@ -38,10 +38,13 @@ Anote falas e reações espontâneas. Procuramos por:
 - Sorriu nos acertos? Ficou frustrada nos erros ou seguiu tranquila?
 - No fim, **quis jogar de novo**?
 
-### Ritmo
+### Ritmo e mecânica nova
 
-- [ ] 60 segundos pareceu curto, certo ou longo?
+- [ ] Entendeu que comer as bolhas comuns faz crescer?
+- [ ] Percebeu quando o **desafio de matemática** apareceu e foi atrás da resposta certa?
 - [ ] A velocidade da cobrinha está boa? Acelerou demais com as sequências?
+- [ ] Sem cronômetro: a criança brincou no próprio ritmo? Soube como **Terminar**?
+- [ ] Qual combinação de **colisão** funcionou melhor (paredes suaves/mortais, corpo)?
 
 ## Perguntas rápidas no fim (linguagem simples)
 

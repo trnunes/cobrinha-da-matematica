@@ -201,6 +201,33 @@ function makeBubbleDrawer(color: number) {
   };
 }
 
+function drawGridTile(ctx: Ctx, w: number, h: number): void {
+  // Lines on the top + left edges so the tile repeats into a seamless grid.
+  ctx.strokeStyle = rgba(PALETTE.grid, 0.55);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0.5, 0);
+  ctx.lineTo(0.5, h);
+  ctx.moveTo(0, 0.5);
+  ctx.lineTo(w, 0.5);
+  ctx.stroke();
+}
+
+function drawFood(ctx: Ctx, w: number, h: number): void {
+  // White soft dot; tinted per-orb at runtime via setTint.
+  const cx = w / 2;
+  const cy = h / 2;
+  const r = w / 2;
+  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+  g.addColorStop(0, rgba(0xffffff, 1));
+  g.addColorStop(0.55, rgba(0xffffff, 0.95));
+  g.addColorStop(1, rgba(0xffffff, 0));
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function drawParticle(ctx: Ctx, w: number, h: number): void {
   const cx = w / 2;
   const cy = h / 2;
@@ -273,6 +300,8 @@ function drawTouchRing(ctx: Ctx, w: number, h: number): void {
 /** Generate and cache every texture. Call once, in BootScene. */
 export function generateAllTextures(scene: Phaser.Scene): void {
   canvasTexture(scene, TEXTURE.bg, LOGICAL_WIDTH, LOGICAL_HEIGHT, drawBackground);
+  canvasTexture(scene, TEXTURE.gridTile, 100, 100, drawGridTile);
+  canvasTexture(scene, TEXTURE.food, 32, 32, drawFood);
   canvasTexture(scene, TEXTURE.snakeHead, 64, 64, drawSnakeHead);
   canvasTexture(scene, TEXTURE.snakeBody, 56, 56, drawSnakeBody);
   PALETTE.bubble.forEach((color, i) => {

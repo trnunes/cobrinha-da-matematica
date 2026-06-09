@@ -1,5 +1,5 @@
 /** Game-layer shared types (Phaser side). */
-import type { LevelId } from "../core/WorldState";
+import type { CollisionConfig, DeathReason, LevelId } from "../core/WorldState";
 
 export type DeviceKind = "desktop" | "tablet" | "phone";
 export type Orientation = "portrait" | "landscape";
@@ -20,16 +20,20 @@ export const SCENE_KEYS = {
 /** Data passed StartScene → GameScene. */
 export interface GameStartData {
   level: LevelId;
+  collision: CollisionConfig;
 }
 
 /** Data passed GameScene → GameOverScene. */
 export interface GameOverData {
   level: LevelId;
+  collision: CollisionConfig;
   score: number;
+  length: number;
   correct: number;
   attempts: number;
   bestStreak: number;
   stars: number;
   accuracy: number;
   isNewRecord: boolean;
+  reason: DeathReason | null;
 }

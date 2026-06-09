@@ -7,6 +7,7 @@ import type { LevelId } from "../../core/WorldState";
 import { STORAGE_KEY } from "../constants";
 
 export interface BestRecord {
+  length: number;
   score: number;
   stars: number;
   bestStreak: number;
@@ -43,6 +44,7 @@ function load(): ProgressData {
       if (b && typeof b === "object") {
         const rec = b as Record<string, unknown>;
         bests[id] = {
+          length: num(rec.length),
           score: num(rec.score),
           stars: num(rec.stars),
           bestStreak: num(rec.bestStreak),
@@ -70,15 +72,16 @@ export const LocalProgress = {
   },
 
   /**
-   * Merge a finished round into the saved bests. A new record means the score
-   * was beaten. Stars/streak keep their all-time best either way.
+   * Merge a finished run into the saved bests. A new record means the snake grew
+   * longer than ever before. Score/stars/streak keep their all-time best either way.
    */
   saveResult(level: LevelId, result: BestRecord): { isNewRecord: boolean } {
     const data = load();
     const prev = data.bests[level];
-    const isNewRecord = !prev || result.score > prev.score;
+    const isNewRecord = !prev || result.length > prev.length;
 
     data.bests[level] = {
+      length: Math.max(prev?.length ?? 0, result.length),
       score: Math.max(prev?.score ?? 0, result.score),
       stars: Math.max(prev?.stars ?? 0, result.stars),
       bestStreak: Math.max(prev?.bestStreak ?? 0, result.bestStreak),

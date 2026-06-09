@@ -1,104 +1,99 @@
 /**
- * spawning.ts — answer-bubble placement (§5, §9 Prompt E).
- *
- * Bubbles spawn inside the arena, never under the top HUD band, at least
- * `minBubbleFromHead` from the head, and separated from each other. Placement
- * uses deterministic rejection sampling with progressive relaxation so it
- * always succeeds without ever calling Math.random().
+ * spawning.ts — placement for plain food orbs (scattered across the world) and
+ * math answer orbs (always near the snake). Deterministic via the threaded Rng.
  */
 
 import { Rng } from "../rng";
-import type { Bubble, WorldState } from "../WorldState";
+import type { AnswerOrb, Orb, WorldState } from "../WorldState";
 import { generateAnswerValues } from "./MathChallenge";
 
-interface Region {
-  minX: number;
-  maxX: number;
-  minY: number;
-  maxY: number;
-}
-
-function spawnRegion(world: WorldState): Region {
+/** Spawn a single plain food orb somewhere in the world, away from the head. */
+function spawnFoodOrb(world: WorldState, rng: Rng): Orb {
   const cfg = world.config;
-  const r = cfg.bubbleRadius;
+  const margin = cfg.foodRadius + 8;
+  const minX = margin;
+  const maxX = cfg.worldWidth - margin;
+  const minY = margin;
+  const maxY = cfg.worldHeight - margin;
+  const headMin2 = cfg.foodMinFromHead * cfg.foodMinFromHead;
+
+  let x = rng.float(minX, maxX);
+  let y = rng.float(minY, maxY);
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const dx = x - world.headX;
+    const dy = y - world.headY;
+    if (dx * dx + dy * dy >= headMin2) break;
+    x = rng.float(minX, maxX);
+    y = rng.float(minY, maxY);
+  }
+
   return {
-    minX: cfg.sideMargin + r,
-    maxX: cfg.arenaWidth - cfg.sideMargin - r,
-    minY: cfg.hudHeight + r,
-    maxY: cfg.arenaHeight - cfg.bottomMargin - r,
+    id: world.nextOrbId++,
+    x,
+    y,
+    radius: cfg.foodRadius,
+    colorIndex: rng.int(0, 4),
   };
 }
 
-function placeOne(
-  world: WorldState,
-  rng: Rng,
-  region: Region,
-  placed: Bubble[],
-): { x: number; y: number } {
-  const cfg = world.config;
-  const sep = cfg.bubbleRadius * 2 + cfg.bubbleSeparationPad;
-  const headMin2 = cfg.minBubbleFromHead * cfg.minBubbleFromHead;
-
-  // Tiers relax constraints if the arena gets crowded (it rarely does).
-  const tiers = [
-    { head: true, sep: sep },
-    { head: false, sep: sep },
-    { head: false, sep: sep * 0.6 },
-    { head: false, sep: 0 },
-  ];
-
-  for (const tier of tiers) {
-    const sep2 = tier.sep * tier.sep;
-    for (let attempt = 0; attempt < 120; attempt++) {
-      const x = rng.float(region.minX, region.maxX);
-      const y = rng.float(region.minY, region.maxY);
-
-      if (tier.head) {
-        const dhx = x - world.headX;
-        const dhy = y - world.headY;
-        if (dhx * dhx + dhy * dhy < headMin2) continue;
-      }
-
-      if (tier.sep > 0) {
-        let ok = true;
-        for (const b of placed) {
-          const dx = x - b.x;
-          const dy = y - b.y;
-          if (dx * dx + dy * dy < sep2) {
-            ok = false;
-            break;
-          }
-        }
-        if (!ok) continue;
-      }
-
-      return { x, y };
-    }
+/** Top the food field back up to the target count. */
+export function ensureFood(world: WorldState, rng: Rng): void {
+  while (world.orbs.length < world.config.foodTarget) {
+    world.orbs.push(spawnFoodOrb(world, rng));
   }
-
-  // Guaranteed terminal fallback.
-  return { x: rng.float(region.minX, region.maxX), y: rng.float(region.minY, region.maxY) };
 }
 
-/** Build a fresh set of answer bubbles for the world's current challenge. */
-export function spawnBubbles(world: WorldState, rng: Rng): Bubble[] {
+/** Place the answer orbs in a ring around the head (always reachable). */
+export function spawnAnswersNearSnake(world: WorldState, rng: Rng): AnswerOrb[] {
   const cfg = world.config;
-  const values = generateAnswerValues(world.challenge, cfg.bubbleCount, rng);
-  const region = spawnRegion(world);
-  const bubbles: Bubble[] = [];
+  if (!world.challenge) return [];
 
+  const values = generateAnswerValues(world.challenge, cfg.answerCount, rng);
+  const margin = cfg.answerRadius + 6;
+  const minX = margin;
+  const maxX = cfg.worldWidth - margin;
+  const minY = margin;
+  const maxY = cfg.worldHeight - margin;
+  const minDist = Math.min(cfg.answerSpawnRadius * 0.5, cfg.answerSpawnRadius - cfg.answerRadius);
+  const sep2 = cfg.answerMinSeparation * cfg.answerMinSeparation;
+
+  const placed: AnswerOrb[] = [];
   for (let i = 0; i < values.length; i++) {
-    const pos = placeOne(world, rng, region, bubbles);
-    bubbles.push({
-      id: world.nextBubbleId++,
-      x: pos.x,
-      y: pos.y,
-      radius: cfg.bubbleRadius,
+    let px = world.headX;
+    let py = world.headY;
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const angle = rng.float(0, Math.PI * 2);
+      const dist = rng.float(minDist, cfg.answerSpawnRadius);
+      const x = world.headX + Math.cos(angle) * dist;
+      const y = world.headY + Math.sin(angle) * dist;
+      if (x < minX || x > maxX || y < minY || y > maxY) continue;
+      let ok = true;
+      for (const a of placed) {
+        const dx = x - a.x;
+        const dy = y - a.y;
+        if (dx * dx + dy * dy < sep2) {
+          ok = false;
+          break;
+        }
+      }
+      if (!ok && attempt < 50) continue;
+      px = x;
+      py = y;
+      break;
+    }
+    // Clamp the fallback inside the world just in case.
+    px = Math.max(minX, Math.min(maxX, px));
+    py = Math.max(minY, Math.min(maxY, py));
+
+    placed.push({
+      id: world.nextOrbId++,
+      x: px,
+      y: py,
+      radius: cfg.answerRadius,
+      colorIndex: i % 4,
       value: values[i],
       isCorrect: values[i] === world.challenge.answer,
-      colorIndex: i % 4,
     });
   }
-
-  return bubbles;
+  return placed;
 }

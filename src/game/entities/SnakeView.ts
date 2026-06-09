@@ -23,7 +23,12 @@ export class SnakeView {
       .setDisplaySize(this.headSize, this.headSize);
   }
 
-  render(prev: WorldState, curr: WorldState, alpha: number): void {
+  render(
+    prev: WorldState,
+    curr: WorldState,
+    alpha: number,
+    view?: Phaser.Geom.Rectangle,
+  ): void {
     const segs = curr.segments;
     const psegs = prev.segments;
     if (segs.length === 0) return;
@@ -37,11 +42,23 @@ export class SnakeView {
     this.head.setPosition(h.x, h.y);
     this.head.setRotation(lerpAngle(prev.heading, curr.heading, alpha));
 
-    // Body — index 1..n-1; closer-to-head segments render on top.
+    // Body — index 1..n-1; closer-to-head segments render on top. Off-screen
+    // segments are hidden (culled) so very long snakes stay cheap.
+    const margin = this.bodySize;
     for (let i = 1; i < segs.length; i++) {
       const prevSeg = psegs[Math.min(i, psegs.length - 1)] ?? segs[i];
       const p = interpPoint(prevSeg, segs[i], alpha);
       const sprite = this.bodies[i - 1];
+      if (
+        view &&
+        (p.x < view.x - margin ||
+          p.x > view.right + margin ||
+          p.y < view.y - margin ||
+          p.y > view.bottom + margin)
+      ) {
+        sprite.setVisible(false);
+        continue;
+      }
       sprite.setVisible(true);
       sprite.setPosition(p.x, p.y);
       sprite.setDepth(DEPTH.snakeBody + (segs.length - i));

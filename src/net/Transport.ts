@@ -33,4 +33,7 @@ export interface Transport {
 
   /** Pause/resume the simulation clock (pause button + tab blur). */
   setPaused(paused: boolean): void;
+
+  /** End the run now (player tapped "Terminar"); emits a final dead snapshot. */
+  quit(): void;
 }

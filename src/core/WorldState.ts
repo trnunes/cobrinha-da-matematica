@@ -1,52 +1,68 @@
 /**
- * WorldState — the single, plain, serializable game state (PRD §7.2).
+ * WorldState — plain, serializable game state (PRD §7.2).
  *
- * Hard rules for this file:
- *  - No Phaser, no DOM, no classes-with-methods inside the stored shape.
- *  - Everything here is numbers / strings / arrays / plain objects, so a
- *    WorldState can be `structuredClone`d, JSON-stringified, snapshotted and
- *    (in v2) sent over the wire unchanged.
+ * Slither-style redesign: the snake roams a large world eating plain food orbs to
+ * grow steadily; periodically a math challenge appears (answer orbs spawn near the
+ * snake) and a correct answer gives a big growth boost. Collisions are
+ * configurable (soft/deadly walls, optional self-collision) so we can A/B test.
+ *
+ * Hard rules for this file: no Phaser, no DOM, no methods inside the stored shape.
  */
 
 export type LevelId = "comecando" | "praticando" | "desafio";
 export type Operator = "+" | "-" | "×";
-export type Phase = "playing" | "ended";
+export type Phase = "playing" | "dead";
+export type WallMode = "soft" | "deadly";
+export type DeathReason = "wall" | "self" | "quit";
+export type ChallengePhase = "idle" | "active";
+
+export interface CollisionConfig {
+  wallMode: WallMode;
+  /** If true, the head dies on hitting its own body (beyond the neck grace). */
+  selfCollision: boolean;
+  /** Number of segments right behind the head that are safe (so tight turns are ok). */
+  neckGraceSegments: number;
+}
 
 /**
- * All gameplay tuning lives in SimConfig and is *passed into* the core, never
- * imported from the game layer. This keeps `core/` fully decoupled (and in v2
- * lets a server own the config). Values come from game/constants.ts (§13).
+ * All gameplay tuning lives here and is passed *into* the core, never imported
+ * from the game layer. Comes from game/constants.ts (§13, retuned for slither).
  */
 export interface SimConfig {
-  arenaWidth: number;
-  arenaHeight: number;
-  runDuration: number; // seconds
+  worldWidth: number;
+  worldHeight: number;
   simTickHz: number;
 
   snakeRadius: number;
   startSegments: number;
   minSegments: number;
   segmentSpacing: number;
-  turnRate: number; // radians per second
-
-  correctGrowth: number;
-  wrongShrink: number;
-  correctBaseScore: number;
-  wrongPenalty: number;
-
-  bubbleCount: number;
-  bubbleRadius: number; // device-dependent, chosen by the game layer
+  turnRate: number; // rad/s
 
   speeds: Record<LevelId, { base: number; max: number }>;
-  speedIncreaseEvery: number;
+  speedIncreaseEvery: number; // correct answers per speed bump
   speedIncreaseAmount: number;
 
-  // Spawn region constraints
-  hudHeight: number; // top band reserved for the question/HUD — no spawns here
-  bottomMargin: number;
-  sideMargin: number;
-  minBubbleFromHead: number;
-  bubbleSeparationPad: number;
+  collision: CollisionConfig;
+
+  // Plain food orbs
+  foodTarget: number; // how many to keep in the world
+  foodRadius: number;
+  foodGrowth: number; // segments gained per food orb
+  foodScore: number;
+  foodMinFromHead: number; // don't spawn food right on the head
+
+  // Math challenge
+  challengeIntervalSeconds: number; // idle gap between challenges
+  challengeFirstDelaySeconds: number;
+  challengeTimeoutSeconds: number; // time to answer before the orbs fade
+  answerCount: number;
+  answerRadius: number;
+  answerSpawnRadius: number; // answer orbs spawn within this distance of the head
+  answerMinSeparation: number;
+  correctBoostSegments: number; // big growth for a correct answer
+  correctBaseScore: number;
+  wrongShrinkSegments: number; // gentle penalty
 }
 
 export interface Point {
@@ -54,32 +70,34 @@ export interface Point {
   y: number;
 }
 
+export interface Orb {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  colorIndex: number;
+}
+
+export interface AnswerOrb extends Orb {
+  value: number;
+  isCorrect: boolean;
+}
+
 export interface Challenge {
-  text: string; // "Quanto é 8 + 6?"
+  text: string;
   operator: Operator;
   a: number;
   b: number;
   answer: number;
 }
 
-export interface Bubble {
-  id: number;
-  x: number;
-  y: number;
-  radius: number;
-  value: number;
-  isCorrect: boolean;
-  colorIndex: number; // 0..3 — selects a fill from PALETTE.bubble
-}
-
-/**
- * Per-tick events the renderer reacts to (floating text, particles, sounds in
- * a later pass). They are produced deterministically and cleared each step.
- */
 export type SimEvent =
+  | { type: "food"; x: number; y: number }
+  | { type: "challengeStart" }
   | {
       type: "correct";
       gained: number;
+      boost: number;
       multiplier: number;
       streak: number;
       x: number;
@@ -87,32 +105,35 @@ export type SimEvent =
       value: number;
     }
   | { type: "wrong"; correctValue: number; x: number; y: number }
-  | { type: "newChallenge" }
+  | { type: "challengeExpire" }
   | { type: "speedUp"; speed: number }
-  | { type: "ended" };
+  | { type: "dead"; reason: DeathReason; x: number; y: number };
 
 export interface WorldState {
   config: SimConfig;
   level: LevelId;
 
-  // Snake — authoritative position/heading.
+  // Snake — authoritative.
   headX: number;
   headY: number;
-  heading: number; // radians
-  targetHeading: number; // radians (set by steer commands)
+  heading: number;
+  targetHeading: number;
   speed: number;
   maxSpeed: number;
   snakeRadius: number;
   segmentCount: number;
-  /** Recent head positions, newest first (index 0 ≈ current head). */
   trail: Point[];
-  /** Rendered body chain along the trail; index 0 is the head. */
   segments: Point[];
 
-  // Current question + answer bubbles.
-  challenge: Challenge;
-  bubbles: Bubble[];
-  nextBubbleId: number;
+  // Plain food field.
+  orbs: Orb[];
+  nextOrbId: number;
+
+  // Math challenge state machine.
+  challengePhase: ChallengePhase;
+  challenge: Challenge | null;
+  answers: AnswerOrb[];
+  challengeTimer: number; // idle: time to next; active: time left to answer
 
   // Scoring.
   score: number;
@@ -122,14 +143,12 @@ export interface WorldState {
   correct: number;
   attempts: number;
 
-  // Time + phase.
-  timeRemaining: number; // seconds
+  // Run state.
+  elapsed: number; // seconds played (for stats)
   phase: Phase;
+  deathReason: DeathReason | null;
   tick: number;
 
-  // PRNG state (keeps the whole thing reproducible from a snapshot).
   rngState: number;
-
-  // Ephemeral, regenerated every step (still plain data).
   events: SimEvent[];
 }

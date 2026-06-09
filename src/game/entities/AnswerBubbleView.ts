@@ -4,7 +4,7 @@
  * underlying bubble id changes (a new question) it pops in with a tween.
  */
 import Phaser from "phaser";
-import type { Bubble } from "../../core/WorldState";
+import type { AnswerOrb } from "../../core/WorldState";
 import { css, DEPTH, PALETTE, TEXTURE } from "../constants";
 import { addText } from "../ui/TextStyles";
 
@@ -17,11 +17,11 @@ export class AnswerBubbleView {
   constructor(private scene: Phaser.Scene) {
     this.image = scene.add.image(0, 0, TEXTURE.bubble[0]);
     this.label = addText(scene, 0, 0, "", 40, PALETTE.number);
-    this.container = scene.add.container(0, 0, [this.image, this.label]).setDepth(DEPTH.bubble);
+    this.container = scene.add.container(0, 0, [this.image, this.label]).setDepth(DEPTH.answer);
     this.container.setVisible(false);
   }
 
-  update(bubble: Bubble | undefined): void {
+  update(bubble: AnswerOrb | undefined): void {
     if (!bubble) {
       this.container.setVisible(false);
       this.currentId = -1;

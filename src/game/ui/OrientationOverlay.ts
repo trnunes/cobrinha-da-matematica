@@ -35,6 +35,7 @@ export class OrientationOverlay {
     this.container = scene.add
       .container(0, 0, [backdrop, icon, title, sub, button.container])
       .setDepth(DEPTH.overlay)
+      .setScrollFactor(0)
       .setVisible(false);
   }
 

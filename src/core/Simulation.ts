@@ -1,23 +1,21 @@
 /**
- * Simulation — the authoritative, headless game core (PRD §7.1).
+ * Simulation — authoritative, headless game core (PRD §7.1).
  *
  *   step(dtSeconds, commands[]) advances a WorldState.
  *
- * Pure TypeScript, deterministic, NO Phaser / NO DOM. In single-player the
- * "server" is just a local instance of this running in the same tab; in v2 the
- * exact same code runs on Node behind a SocketTransport.
+ * Slither-style loop: roam a big world, eat food to grow, answer periodic math
+ * challenges for a boost; collisions (configurable) can end the run. Pure
+ * TypeScript, deterministic, NO Phaser / NO DOM.
  */
 
 import { Rng } from "./rng";
 import type { Command } from "./commands";
-import type { LevelId, SimConfig, WorldState } from "./WorldState";
-import { generateChallenge } from "./rules/MathChallenge";
+import type { DeathReason, LevelId, SimConfig, WorldState } from "./WorldState";
 import { advanceSnake, pushTrail, recomputeSegments, seedTrail } from "./rules/movement";
-import { clampToArena, findEatenBubble } from "./rules/collision";
-import { spawnBubbles } from "./rules/spawning";
-import { streakMultiplier } from "./rules/scoring";
+import { findEatenAnswer, findEatenOrb, handleWalls, isSelfHit } from "./rules/collision";
+import { ensureFood } from "./rules/spawning";
+import { resolveAnswer, updateChallenge } from "./rules/challenge";
 
-/** Build a fresh world for a level. Deterministic given `seed`. */
 export function createWorld(config: SimConfig, level: LevelId, seed: number): WorldState {
   const rng = new Rng(seed);
   const speeds = config.speeds[level];
@@ -25,9 +23,9 @@ export function createWorld(config: SimConfig, level: LevelId, seed: number): Wo
   const world: WorldState = {
     config,
     level,
-    headX: config.arenaWidth / 2,
-    headY: config.arenaHeight * 0.62,
-    heading: -Math.PI / 2, // start gliding upward, away from the bottom wall
+    headX: config.worldWidth / 2,
+    headY: config.worldHeight / 2,
+    heading: -Math.PI / 2,
     targetHeading: -Math.PI / 2,
     speed: speeds.base,
     maxSpeed: speeds.max,
@@ -35,17 +33,21 @@ export function createWorld(config: SimConfig, level: LevelId, seed: number): Wo
     segmentCount: config.startSegments,
     trail: [],
     segments: [],
-    challenge: generateChallenge(level, rng),
-    bubbles: [],
-    nextBubbleId: 1,
+    orbs: [],
+    nextOrbId: 1,
+    challengePhase: "idle",
+    challenge: null,
+    answers: [],
+    challengeTimer: config.challengeFirstDelaySeconds,
     score: 0,
     streak: 0,
     bestStreak: 0,
     multiplier: 1,
     correct: 0,
     attempts: 0,
-    timeRemaining: config.runDuration,
+    elapsed: 0,
     phase: "playing",
+    deathReason: null,
     tick: 0,
     rngState: rng.state,
     events: [],
@@ -53,97 +55,70 @@ export function createWorld(config: SimConfig, level: LevelId, seed: number): Wo
 
   seedTrail(world);
   recomputeSegments(world);
-  world.bubbles = spawnBubbles(world, rng);
+  ensureFood(world, rng);
   world.rngState = rng.state;
-
   return world;
 }
 
-function resolveEat(world: WorldState, index: number): void {
-  const cfg = world.config;
-  const rng = new Rng(world.rngState);
-  const bubble = world.bubbles[index];
-  world.attempts++;
-
-  if (bubble.isCorrect) {
-    world.correct++;
-    world.streak++;
-    if (world.streak > world.bestStreak) world.bestStreak = world.streak;
-    world.multiplier = streakMultiplier(world.streak);
-    const gained = cfg.correctBaseScore * world.multiplier;
-    world.score += gained;
-    world.segmentCount += cfg.correctGrowth;
-
-    if (world.correct % cfg.speedIncreaseEvery === 0) {
-      const next = Math.min(world.maxSpeed, world.speed + cfg.speedIncreaseAmount);
-      if (next !== world.speed) {
-        world.speed = next;
-        world.events.push({ type: "speedUp", speed: next });
-      }
-    }
-
-    world.events.push({
-      type: "correct",
-      gained,
-      multiplier: world.multiplier,
-      streak: world.streak,
-      x: bubble.x,
-      y: bubble.y,
-      value: bubble.value,
-    });
-  } else {
-    world.score = Math.max(0, world.score - cfg.wrongPenalty);
-    world.streak = 0;
-    world.multiplier = 1;
-    world.segmentCount = Math.max(cfg.minSegments, world.segmentCount - cfg.wrongShrink);
-    world.events.push({
-      type: "wrong",
-      correctValue: world.challenge.answer,
-      x: bubble.x,
-      y: bubble.y,
-    });
-  }
-
-  // Always move on to a fresh question.
-  world.challenge = generateChallenge(world.level, rng);
-  world.bubbles = spawnBubbles(world, rng);
-  world.events.push({ type: "newChallenge" });
-  world.rngState = rng.state;
+function die(world: WorldState, reason: DeathReason): void {
+  world.phase = "dead";
+  world.deathReason = reason;
+  world.events.push({ type: "dead", reason, x: world.headX, y: world.headY });
 }
 
-/** Advance the world by `dt` seconds, applying `commands` for this tick. */
 export function stepWorld(world: WorldState, dt: number, commands: Command[]): void {
   if (world.phase !== "playing") return;
 
   world.events = [];
+  const rng = new Rng(world.rngState);
 
-  // Apply the latest steer; boost is reserved (ignored) in the MVP.
   for (const cmd of commands) {
     if (cmd.type === "steer") world.targetHeading = cmd.angle;
   }
 
   advanceSnake(world, dt);
-  clampToArena(world);
+  const wallDied = handleWalls(world); // soft clamps; deadly reports a hit
   pushTrail(world);
   recomputeSegments(world);
+  const selfDied = !wallDied && isSelfHit(world);
 
-  const eaten = findEatenBubble(world);
-  if (eaten >= 0) resolveEat(world, eaten);
-
-  world.timeRemaining -= dt;
-  if (world.timeRemaining <= 0) {
-    world.timeRemaining = 0;
-    world.phase = "ended";
-    world.events.push({ type: "ended" });
+  if (wallDied || selfDied) {
+    die(world, wallDied ? "wall" : "self");
+    world.rngState = rng.state;
+    world.tick++;
+    return;
   }
 
+  // Eat plain food → small steady growth.
+  const orbIdx = findEatenOrb(world);
+  if (orbIdx >= 0) {
+    const orb = world.orbs[orbIdx];
+    world.orbs.splice(orbIdx, 1);
+    world.segmentCount += world.config.foodGrowth;
+    world.score += world.config.foodScore;
+    world.events.push({ type: "food", x: orb.x, y: orb.y });
+    ensureFood(world, rng);
+  }
+
+  // Eat an answer (check before advancing the clock so last-moment eats count).
+  if (world.challengePhase === "active") {
+    const ansIdx = findEatenAnswer(world);
+    if (ansIdx >= 0) resolveAnswer(world, ansIdx);
+  }
+  updateChallenge(world, dt, rng);
+
+  world.elapsed += dt;
+  world.rngState = rng.state;
   world.tick++;
 }
 
-/**
- * Thin OO wrapper used by the transport. Holds one WorldState, steps it, and
- * hands out plain serializable snapshots.
- */
+/** Force the run to end (e.g. the player taps "Terminar"). */
+export function quitRun(world: WorldState): void {
+  if (world.phase !== "playing") return;
+  world.events = [];
+  die(world, "quit");
+}
+
 export class Simulation {
   state: WorldState;
 
@@ -155,7 +130,10 @@ export class Simulation {
     stepWorld(this.state, dt, commands);
   }
 
-  /** Deep, decoupled copy of the current state (a "snapshot" / wire message). */
+  quit(): void {
+    quitRun(this.state);
+  }
+
   snapshot(): WorldState {
     return structuredClone(this.state);
   }

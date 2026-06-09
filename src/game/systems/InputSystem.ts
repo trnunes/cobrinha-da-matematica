@@ -3,8 +3,8 @@
  * Desktop: arrows / WASD. Touch + mouse: drag anywhere in the arena to steer
  * toward the pointer. Fully playable without a keyboard.
  *
- * It returns commands; the GameScene forwards them to the Transport. The system
- * never touches WorldState directly.
+ * Steering uses *world* coordinates (camera-aware via pointer.worldX/Y); the
+ * HUD-tap guard and the touch-ring use *screen* coordinates.
  */
 import Phaser from "phaser";
 import type { SteerCommand } from "../../core/commands";
@@ -12,8 +12,8 @@ import { HUD_HEIGHT } from "../constants";
 
 export interface TouchIndicator {
   active: boolean;
-  x: number;
-  y: number;
+  screenX: number;
+  screenY: number;
   angle: number;
 }
 
@@ -22,8 +22,10 @@ export class InputSystem {
   private wasd?: Record<"up" | "down" | "left" | "right", Phaser.Input.Keyboard.Key>;
 
   private dragging = false;
-  private pointerX = 0;
-  private pointerY = 0;
+  private worldX = 0;
+  private worldY = 0;
+  private screenX = 0;
+  private screenY = 0;
   private lastAngle = -Math.PI / 2;
 
   constructor(private scene: Phaser.Scene) {
@@ -47,27 +49,31 @@ export class InputSystem {
 
   private onPointerDown(pointer: Phaser.Input.Pointer): void {
     // Ignore drags that start in the HUD band (so tapping pause doesn't steer).
-    if (pointer.worldY < HUD_HEIGHT) return;
+    if (pointer.y < HUD_HEIGHT) return;
     this.dragging = true;
-    this.pointerX = pointer.worldX;
-    this.pointerY = pointer.worldY;
+    this.store(pointer);
   }
 
   private onPointerMove(pointer: Phaser.Input.Pointer): void {
-    if (!this.dragging) return;
-    this.pointerX = pointer.worldX;
-    this.pointerY = pointer.worldY;
+    if (this.dragging) this.store(pointer);
   }
 
   private onPointerUp(): void {
     this.dragging = false;
   }
 
+  private store(pointer: Phaser.Input.Pointer): void {
+    this.worldX = pointer.worldX;
+    this.worldY = pointer.worldY;
+    this.screenX = pointer.x;
+    this.screenY = pointer.y;
+  }
+
   /** Compute the steer command for this frame, or null to keep the heading. */
   update(headX: number, headY: number): SteerCommand | null {
     if (this.dragging) {
-      const dx = this.pointerX - headX;
-      const dy = this.pointerY - headY;
+      const dx = this.worldX - headX;
+      const dy = this.worldY - headY;
       if (dx * dx + dy * dy > 16) {
         this.lastAngle = Math.atan2(dy, dx);
         return { type: "steer", angle: this.lastAngle };
@@ -95,7 +101,7 @@ export class InputSystem {
   }
 
   getIndicator(): TouchIndicator {
-    return { active: this.dragging, x: this.pointerX, y: this.pointerY, angle: this.lastAngle };
+    return { active: this.dragging, screenX: this.screenX, screenY: this.screenY, angle: this.lastAngle };
   }
 
   destroy(): void {
