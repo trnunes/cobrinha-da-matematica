@@ -1,0 +1,46 @@
+/*
+ * Cobrinha da Matemática — mobile-first viewport CSS (PRD §6, Prompt A / G).
+ * Goal: the page never scrolls or rubber-bands during play; the canvas fills
+ * the screen using dynamic viewport units and respects device safe areas.
+ */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #dcebff;
+  font-family: "Baloo 2", "Nunito", "Segoe UI", system-ui, -apple-system, sans-serif;
+  /* Disable text selection / long-press callouts on touch devices. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+
+#app {
+  width: 100vw;
+  width: 100dvw;
+  height: 100vh;
+  height: 100dvh;
+  /* All pointer gestures are handled by the game, never the browser. */
+  touch-action: none;
+  overscroll-behavior: none;
+  /* Honour notches / rounded corners on phones. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#app canvas {
+  display: block;
+  touch-action: none;
+}

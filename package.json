@@ -1,0 +1,23 @@
+{
+  "name": "cobrinha-da-matematica",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cobrinha da Matemática — single-player math snake arcade game for kids (pt-BR).",
+  "scripts": {
+    "dev": "vite",
+    "dev:host": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "phaser": "^3.87.0"
+  },
+  "devDependencies": {
+    "typescript": "~5.6.3",
+    "vite": "^5.4.11",
+    "vitest": "^2.1.8"
+  }
+}
