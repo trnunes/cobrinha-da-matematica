@@ -15,7 +15,7 @@ import {
 } from "../constants";
 import { addText } from "../ui/TextStyles";
 import { createButton, type Button } from "../ui/ButtonFactory";
-import { CX, rowX } from "../ui/Layout";
+import { CX, installDesignFit, rowX } from "../ui/Layout";
 import { LocalProgress } from "../systems/LocalProgress";
 import { SCENE_KEYS, type GameStartData } from "../types";
 
@@ -35,6 +35,7 @@ export class StartScene extends Phaser.Scene {
   }
 
   create(): void {
+    installDesignFit(this);
     this.add.image(CX, LOGICAL_HEIGHT / 2, TEXTURE.bg).setDisplaySize(LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
     addText(this, CX, 64, "Cobrinha da Matemática", 52, PALETTE.snakeEdge, {

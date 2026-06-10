@@ -1,6 +1,10 @@
-/** Phaser game config (§6): Scale FIT + CENTER_BOTH at a logical 960×640. */
+/**
+ * Phaser game config. Scale.RESIZE so the canvas fills the whole device in
+ * whatever orientation the phone is in (no forced landscape, no letterbox).
+ * Each scene lays itself out from `this.scale.width/height` and reflows on resize.
+ */
 import Phaser from "phaser";
-import { css, LOGICAL_HEIGHT, LOGICAL_WIDTH, PALETTE } from "./constants";
+import { css, PALETTE } from "./constants";
 import { BootScene } from "./scenes/BootScene";
 import { StartScene } from "./scenes/StartScene";
 import { GameScene } from "./scenes/GameScene";
@@ -12,10 +16,10 @@ export function createGameConfig(parent: string): Phaser.Types.Core.GameConfig {
     parent,
     backgroundColor: css(PALETTE.bgTop),
     scale: {
-      mode: Phaser.Scale.FIT,
-      autoCenter: Phaser.Scale.CENTER_BOTH,
-      width: LOGICAL_WIDTH,
-      height: LOGICAL_HEIGHT,
+      mode: Phaser.Scale.RESIZE,
+      autoCenter: Phaser.Scale.NO_CENTER,
+      width: typeof window !== "undefined" ? window.innerWidth : 960,
+      height: typeof window !== "undefined" ? window.innerHeight : 640,
     },
     render: {
       antialias: true,

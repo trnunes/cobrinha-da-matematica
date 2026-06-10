@@ -24,8 +24,8 @@ export const PALETTE = {
   snakeBelly: 0xa7f3d0,
   eye: 0xffffff,
   pupil: 0x1f2937,
-  bubble: [0xfdb44b, 0x5ac8fa, 0xa78bfa, 0xff8fa3] as const,
-  food: [0xfdb44b, 0x5ac8fa, 0xa78bfa, 0xff8fa3, 0x86efac] as const,
+  bubble: [0xff9f1c, 0x00b4d8, 0x9b5de5, 0xff4d6d] as const,
+  food: [0xff9f1c, 0x00b4d8, 0x9b5de5, 0xff4d6d, 0x32d74b] as const,
   bubbleRing: 0xffffff,
   number: 0x0f172a,
   starFill: 0xffc93c,
@@ -128,7 +128,7 @@ export const FOOD_MIN_FROM_HEAD = 60;
 // Math challenge
 export const CHALLENGE_INTERVAL_SECONDS = 12;
 export const CHALLENGE_FIRST_DELAY_SECONDS = 5;
-export const CHALLENGE_TIMEOUT_SECONDS = 9;
+export const CHALLENGE_TIMEOUT_SECONDS = 18; // doubled — the countdown was stressing kids
 export const ANSWER_COUNT = 4;
 export const ANSWER_SPAWN_RADIUS = 240;
 export const CORRECT_BOOST_SEGMENTS = 6;

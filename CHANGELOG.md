@@ -26,6 +26,17 @@ headless/deterministic core + transport architecture intact.
   textures (scrolling grid tile, food orb); `npm run dev:host` to play from a phone on the
   LAN.
 
+### Phone-test fixes
+
+- **Fills the screen, follows the phone's orientation:** switched to **Scale.RESIZE** (no
+  forced landscape, no letterbox); the forced-landscape overlay was removed. The HUD and
+  menus reflow to the actual screen size, so landscape elements are no longer tiny.
+- **Buttons fixed:** removed the gameplay camera zoom that was breaking hit-testing on the
+  screen-pinned HUD/buttons, and rebuilt the pause menu as non-nested objects so its
+  buttons (Continuar / Terminar / Voltar) respond reliably on touch.
+- **Less stress:** doubled the challenge answer time (9 → 18s).
+- **Brighter orbs:** more vibrant, solid food + answer-orb colours.
+
 ---
 
 ## [1.0.0] — 2026-06-08 — MVP

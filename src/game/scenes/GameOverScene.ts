@@ -8,7 +8,7 @@ import type { DeathReason } from "../../core/WorldState";
 import { LEVELS, LOGICAL_HEIGHT, LOGICAL_WIDTH, PALETTE, TEXTURE } from "../constants";
 import { addText } from "../ui/TextStyles";
 import { createButton } from "../ui/ButtonFactory";
-import { CX, rowX } from "../ui/Layout";
+import { CX, installDesignFit, rowX } from "../ui/Layout";
 import { SCENE_KEYS, type GameOverData, type GameStartData } from "../types";
 
 function reasonMessage(reason: DeathReason | null, correct: number): string {
@@ -28,6 +28,7 @@ export class GameOverScene extends Phaser.Scene {
   }
 
   create(data: GameOverData): void {
+    installDesignFit(this);
     this.add.image(CX, LOGICAL_HEIGHT / 2, TEXTURE.bg).setDisplaySize(LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
     addText(this, CX, 70, "Fim da rodada!", 52, PALETTE.textDark);

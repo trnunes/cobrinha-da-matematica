@@ -1,8 +1,28 @@
-/** Layout anchors for the fixed 960×640 logical canvas (§6 Scale FIT). */
-import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from "../constants";
+/** Layout anchors for the 960×640 menu design (scaled to fit via a camera). */
+import Phaser from "phaser";
+import { css, LOGICAL_HEIGHT, LOGICAL_WIDTH, PALETTE } from "../constants";
 
 export const CX = LOGICAL_WIDTH / 2;
 export const CY = LOGICAL_HEIGHT / 2;
+
+/**
+ * Make a menu scene's camera zoom-fit and centre the 960×640 design in any
+ * screen/orientation (RESIZE mode). Menu objects keep their design coordinates
+ * and stay clickable (they are not screen-pinned, so camera zoom maps input
+ * correctly). Bars around the design are filled with the background colour.
+ */
+export function installDesignFit(scene: Phaser.Scene): void {
+  const cam = scene.cameras.main;
+  cam.setBackgroundColor(css(PALETTE.bgTop));
+  const fit = (): void => {
+    const { width, height } = scene.scale;
+    cam.setZoom(Math.min(width / LOGICAL_WIDTH, height / LOGICAL_HEIGHT));
+    cam.centerOn(LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2);
+  };
+  fit();
+  scene.scale.on(Phaser.Scale.Events.RESIZE, fit);
+  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => scene.scale.off(Phaser.Scale.Events.RESIZE, fit));
+}
 
 /** Evenly spaced Y positions for a vertical stack of `n` items centred on `centerY`. */
 export function columnY(centerY: number, gap: number, n: number): number[] {

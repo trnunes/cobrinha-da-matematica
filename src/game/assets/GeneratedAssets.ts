@@ -214,17 +214,28 @@ function drawGridTile(ctx: Ctx, w: number, h: number): void {
 }
 
 function drawFood(ctx: Ctx, w: number, h: number): void {
-  // White soft dot; tinted per-orb at runtime via setTint.
+  // Solid, glossy white dot; tinted per-orb at runtime via setTint so the
+  // vibrant colours read as bright, candy-like orbs.
   const cx = w / 2;
   const cy = h / 2;
   const r = w / 2;
-  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-  g.addColorStop(0, rgba(0xffffff, 1));
-  g.addColorStop(0.55, rgba(0xffffff, 0.95));
-  g.addColorStop(1, rgba(0xffffff, 0));
-  ctx.fillStyle = g;
+  // soft outer glow
+  const glow = ctx.createRadialGradient(cx, cy, r * 0.5, cx, cy, r);
+  glow.addColorStop(0, rgba(0xffffff, 0.55));
+  glow.addColorStop(1, rgba(0xffffff, 0));
+  ctx.fillStyle = glow;
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  // solid core
+  ctx.fillStyle = rgba(0xffffff, 1);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.62, 0, Math.PI * 2);
+  ctx.fill();
+  // bright highlight
+  ctx.fillStyle = rgba(0xffffff, 0.95);
+  ctx.beginPath();
+  ctx.arc(cx - r * 0.18, cy - r * 0.18, r * 0.22, 0, Math.PI * 2);
   ctx.fill();
 }
 
