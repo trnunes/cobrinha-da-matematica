@@ -1,44 +1,45 @@
 /**
- * collision.ts — configurable collisions (§5, redesign).
+ * collision.ts — configurable collisions (§5) extended for the arena.
  *
  * Walls can be "soft" (clamp/slide, no death) or "deadly" (touch = die). Self-
- * collision is optional and ignores the first few "neck" segments so normal
- * turning never kills you. All pure geometry → deterministic.
+ * collision is optional and ignores the first few "neck" segments. Snake-vs-snake:
+ *  - head → another snake's BODY: the body's owner dies (it was rammed), and its
+ *    mass becomes death-food the attacker can eat to grow.
+ *  - head → head: the longer snake survives and the shorter dies; a tie kills both.
+ * All pure geometry → deterministic.
  */
 
-import type { WorldState } from "../WorldState";
+import type { ArenaState, DeathFood, Orb, SimConfig, SnakeState } from "../WorldState";
 
-/** Clamp the head inside the world (soft walls). Returns true if it touched. */
-export function clampSoftWalls(world: WorldState): boolean {
-  const cfg = world.config;
-  const r = world.snakeRadius;
+/** Clamp a head inside the world (soft walls). Returns true if it touched. */
+export function clampSoftWalls(snake: SnakeState, cfg: SimConfig): boolean {
+  const r = snake.snakeRadius;
   let clamped = false;
-  if (world.headX < r) {
-    world.headX = r;
+  if (snake.headX < r) {
+    snake.headX = r;
     clamped = true;
-  } else if (world.headX > cfg.worldWidth - r) {
-    world.headX = cfg.worldWidth - r;
+  } else if (snake.headX > cfg.worldWidth - r) {
+    snake.headX = cfg.worldWidth - r;
     clamped = true;
   }
-  if (world.headY < r) {
-    world.headY = r;
+  if (snake.headY < r) {
+    snake.headY = r;
     clamped = true;
-  } else if (world.headY > cfg.worldHeight - r) {
-    world.headY = cfg.worldHeight - r;
+  } else if (snake.headY > cfg.worldHeight - r) {
+    snake.headY = cfg.worldHeight - r;
     clamped = true;
   }
   return clamped;
 }
 
 /** True if the head has reached a wall (used when walls are deadly). */
-export function isAtWall(world: WorldState): boolean {
-  const cfg = world.config;
-  const r = world.snakeRadius;
+export function isAtWall(snake: SnakeState, cfg: SimConfig): boolean {
+  const r = snake.snakeRadius;
   return (
-    world.headX <= r ||
-    world.headX >= cfg.worldWidth - r ||
-    world.headY <= r ||
-    world.headY >= cfg.worldHeight - r
+    snake.headX <= r ||
+    snake.headX >= cfg.worldWidth - r ||
+    snake.headY <= r ||
+    snake.headY >= cfg.worldHeight - r
   );
 }
 
@@ -47,49 +48,126 @@ export function isAtWall(world: WorldState): boolean {
  *  - soft:   clamp the head, never die.
  *  - deadly: die on contact (no clamp).
  */
-export function handleWalls(world: WorldState): boolean {
-  if (world.config.collision.wallMode === "soft") {
-    clampSoftWalls(world);
+export function handleWalls(snake: SnakeState, cfg: SimConfig): boolean {
+  if (cfg.collision.wallMode === "soft") {
+    clampSoftWalls(snake, cfg);
     return false;
   }
-  return isAtWall(world);
+  return isAtWall(snake, cfg);
 }
 
 /** True if the head overlaps its own body (beyond the neck grace). */
-export function isSelfHit(world: WorldState): boolean {
-  if (!world.config.collision.selfCollision) return false;
-  const segs = world.segments;
-  const start = world.config.collision.neckGraceSegments + 1; // segs[0] is the head
-  const threshold = world.snakeRadius;
-  const t2 = threshold * threshold;
+export function isSelfHit(snake: SnakeState, cfg: SimConfig): boolean {
+  if (!cfg.collision.selfCollision) return false;
+  const segs = snake.segments;
+  const start = cfg.collision.neckGraceSegments + 1; // segs[0] is the head
+  const t2 = snake.snakeRadius * snake.snakeRadius;
   for (let i = start; i < segs.length; i++) {
-    const dx = segs[i].x - world.headX;
-    const dy = segs[i].y - world.headY;
+    const dx = segs[i].x - snake.headX;
+    const dy = segs[i].y - snake.headY;
     if (dx * dx + dy * dy <= t2) return true;
   }
   return false;
 }
 
-/** Index of the first food orb overlapping the head, else -1. */
-export function findEatenOrb(world: WorldState): number {
-  for (let i = 0; i < world.orbs.length; i++) {
-    const o = world.orbs[i];
-    const dx = o.x - world.headX;
-    const dy = o.y - world.headY;
-    const rr = world.snakeRadius + o.radius;
+/** Index of the first plain-food orb overlapping the head, else -1. */
+export function findEatenOrb(snake: SnakeState, orbs: Orb[]): number {
+  for (let i = 0; i < orbs.length; i++) {
+    const o = orbs[i];
+    const dx = o.x - snake.headX;
+    const dy = o.y - snake.headY;
+    const rr = snake.snakeRadius + o.radius;
     if (dx * dx + dy * dy <= rr * rr) return i;
   }
   return -1;
 }
 
-/** Index of the first answer orb overlapping the head, else -1. */
-export function findEatenAnswer(world: WorldState): number {
-  for (let i = 0; i < world.answers.length; i++) {
-    const a = world.answers[i];
-    const dx = a.x - world.headX;
-    const dy = a.y - world.headY;
-    const rr = world.snakeRadius + a.radius;
+/** Index of the first death-food orb overlapping the head, else -1. */
+export function findEatenDeathFood(snake: SnakeState, food: DeathFood[]): number {
+  return findEatenOrb(snake, food);
+}
+
+/** Index of the first answer orb (this snake's own) overlapping the head, else -1. */
+export function findEatenAnswer(snake: SnakeState): number {
+  for (let i = 0; i < snake.answers.length; i++) {
+    const a = snake.answers[i];
+    const dx = a.x - snake.headX;
+    const dy = a.y - snake.headY;
+    const rr = snake.snakeRadius + a.radius;
     if (dx * dx + dy * dy <= rr * rr) return i;
   }
   return -1;
+}
+
+export interface SnakeKill {
+  victim: SnakeState;
+  killer: SnakeState | null; // null on a head-to-head tie
+}
+
+function headDist2(a: SnakeState, b: SnakeState): number {
+  const dx = a.headX - b.headX;
+  const dy = a.headY - b.headY;
+  return dx * dx + dy * dy;
+}
+
+/** True if `attacker`'s head overlaps any body segment of `target` (skipping the head). */
+function headHitsBody(attacker: SnakeState, target: SnakeState, cfg: SimConfig): boolean {
+  const segs = target.segments;
+  const rr = attacker.snakeRadius + target.snakeRadius;
+  const rr2 = rr * rr;
+  // Quick reject: nothing on `target` can be closer than (headDist - bodyLen).
+  const bodyLen = target.segmentCount * cfg.segmentSpacing + rr;
+  if (headDist2(attacker, target) > bodyLen * bodyLen) return false;
+  // Skip segment 0 (that's the head — head-to-head is resolved separately).
+  for (let i = 1; i < segs.length; i++) {
+    const dx = segs[i].x - attacker.headX;
+    const dy = segs[i].y - attacker.headY;
+    if (dx * dx + dy * dy <= rr2) return true;
+  }
+  return false;
+}
+
+/**
+ * True if two snakes are in contact in a lethal way: heads touching, or either
+ * one's head overlapping the other's body.
+ */
+function snakesCollide(a: SnakeState, b: SnakeState, cfg: SimConfig): boolean {
+  const rr = a.snakeRadius + b.snakeRadius;
+  if (headDist2(a, b) <= rr * rr) return true;
+  return headHitsBody(a, b, cfg) || headHitsBody(b, a, cfg);
+}
+
+/**
+ * Resolve all snake-vs-snake collisions for this tick. Size decides the winner:
+ * on any contact the **smaller snake dies** and feeds the bigger one (a tie kills
+ * both). Pure detection — it never mutates `alive`; it returns the kills so the
+ * caller scatters death-food and emits events in one place.
+ */
+export function resolveSnakeCollisions(arena: ArenaState): SnakeKill[] {
+  const cfg = arena.config;
+  const alive = arena.snakes.filter((s) => s.alive);
+  const kills: SnakeKill[] = [];
+  const doomed = new Set<string>();
+
+  const doom = (victim: SnakeState, killer: SnakeState | null): void => {
+    if (doomed.has(victim.id)) return;
+    doomed.add(victim.id);
+    kills.push({ victim, killer });
+  };
+
+  for (let i = 0; i < alive.length; i++) {
+    for (let j = i + 1; j < alive.length; j++) {
+      const a = alive[i];
+      const b = alive[j];
+      if (!snakesCollide(a, b, cfg)) continue;
+      if (a.segmentCount > b.segmentCount) doom(b, a);
+      else if (b.segmentCount > a.segmentCount) doom(a, b);
+      else {
+        doom(a, null);
+        doom(b, null);
+      }
+    }
+  }
+
+  return kills;
 }

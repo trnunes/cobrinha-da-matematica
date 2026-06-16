@@ -1,140 +1,361 @@
 /**
- * Simulation — authoritative, headless game core (PRD §7.1).
+ * Simulation — authoritative, headless arena core (PRD §7.1).
  *
- *   step(dtSeconds, commands[]) advances a WorldState.
+ *   stepArena(arena, dtSeconds, steers) advances an ArenaState by one tick.
  *
- * Slither-style loop: roam a big world, eat food to grow, answer periodic math
- * challenges for a boost; collisions (configurable) can end the run. Pure
- * TypeScript, deterministic, NO Phaser / NO DOM.
+ * Many snakes (human + bot) share one big world: roam, eat food to grow, answer a
+ * shared periodic math challenge for a boost, and kill each other on contact
+ * (head→body kills the body's owner; head→head, the longer survives). Dead snakes
+ * scatter into death-food. Pure TypeScript, deterministic, NO Phaser / NO DOM.
  */
 
 import { Rng } from "./rng";
-import type { Command } from "./commands";
-import type { DeathReason, LevelId, SimConfig, WorldState } from "./WorldState";
+import type { SteerInputs } from "./commands";
+import type { ArenaState, DeathReason, LevelId, SimConfig, SnakeState } from "./WorldState";
 import { advanceSnake, pushTrail, recomputeSegments, seedTrail } from "./rules/movement";
-import { findEatenAnswer, findEatenOrb, handleWalls, isSelfHit } from "./rules/collision";
-import { ensureFood } from "./rules/spawning";
+import {
+  findEatenAnswer,
+  findEatenDeathFood,
+  findEatenOrb,
+  handleWalls,
+  isSelfHit,
+  resolveSnakeCollisions,
+} from "./rules/collision";
+import { ensureFood, scatterDeathFood, spawnAnswersForSnake } from "./rules/spawning";
 import { resolveAnswer, updateChallenge } from "./rules/challenge";
+import { updateBots } from "./rules/bots";
 
-export function createWorld(config: SimConfig, level: LevelId, seed: number): WorldState {
+const SNAKE_COLORS = 8; // render maps colorIndex → palette; keep in sync loosely
+const DEATH_FOOD_CAP = 800; // drop oldest death-food beyond this to bound memory
+const BOT_NAMES = [
+  "Zé", "Boptota", "Nina", "Pingo", "Lola", "Bolt", "Maya", "Tito",
+  "Fiona", "Cacau", "Pixel", "Juju", "Rex", "Mel", "Dado", "Kiko",
+];
+
+function hashId(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export function createArena(config: SimConfig, level: LevelId, seed: number): ArenaState {
   const rng = new Rng(seed);
-  const speeds = config.speeds[level];
-
-  const world: WorldState = {
+  const arena: ArenaState = {
     config,
     level,
-    headX: config.worldWidth / 2,
-    headY: config.worldHeight / 2,
-    heading: -Math.PI / 2,
-    targetHeading: -Math.PI / 2,
+    snakes: [],
+    food: [],
+    deathFood: [],
+    nextOrbId: 1,
+    challenge: null,
+    challengePhase: "idle",
+    challengeTimer: config.challengeFirstDelaySeconds,
+    botSeq: 0,
+    elapsed: 0,
+    tick: 0,
+    rngState: rng.state,
+    events: [],
+  };
+  ensureFood(arena, rng);
+  manageBots(arena, rng);
+  arena.rngState = rng.state;
+  return arena;
+}
+
+type Spawn = { x: number; y: number; heading: number };
+
+/** Distance from (x,y) to the nearest living head, squared (Infinity if none). */
+function nearestHeadDist2(arena: ArenaState, x: number, y: number): number {
+  let min = Infinity;
+  for (const s of arena.snakes) {
+    if (!s.alive) continue;
+    const dx = x - s.headX;
+    const dy = y - s.headY;
+    min = Math.min(min, dx * dx + dy * dy);
+  }
+  return min;
+}
+
+/** Pick a spawn point anywhere in the world with a clear-ish neighbourhood (bots). */
+function randomSpawn(arena: ArenaState, rng: Rng): Spawn {
+  const cfg = arena.config;
+  const margin = 220;
+  let x = cfg.worldWidth / 2;
+  let y = cfg.worldHeight / 2;
+  for (let attempt = 0; attempt < 16; attempt++) {
+    x = rng.float(margin, cfg.worldWidth - margin);
+    y = rng.float(margin, cfg.worldHeight - margin);
+    if (nearestHeadDist2(arena, x, y) >= 300 * 300) break;
+  }
+  return { x, y, heading: rng.float(-Math.PI, Math.PI) };
+}
+
+/**
+ * Humans spawn *near each other* so friends land in the same neighbourhood and
+ * can see one another immediately (the world is far larger than the view). The
+ * first human spawns near the world centre; later humans spawn in a ring around
+ * an existing human — close enough to share an AOI, far enough to avoid an
+ * instant collision.
+ */
+function humanSpawn(arena: ArenaState, rng: Rng): Spawn {
+  const cfg = arena.config;
+  const margin = 220;
+  const humans = arena.snakes.filter((s) => s.alive && !s.isBot);
+  const anchor = humans.length > 0 ? humans[Math.floor(rng.next() * humans.length)] : null;
+  const cx = anchor ? anchor.headX : cfg.worldWidth / 2;
+  const cy = anchor ? anchor.headY : cfg.worldHeight / 2;
+  const minR = anchor ? 200 : 0;
+  const maxR = anchor ? 360 : 420;
+
+  let x = cx;
+  let y = cy;
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const ang = rng.float(-Math.PI, Math.PI);
+    const r = rng.float(minR, maxR);
+    x = Math.max(margin, Math.min(cfg.worldWidth - margin, cx + Math.cos(ang) * r));
+    y = Math.max(margin, Math.min(cfg.worldHeight - margin, cy + Math.sin(ang) * r));
+    if (nearestHeadDist2(arena, x, y) >= 180 * 180) break;
+  }
+  return { x, y, heading: rng.float(-Math.PI, Math.PI) };
+}
+
+export function createSnake(
+  arena: ArenaState,
+  opts: { id: string; name: string; isBot: boolean },
+  rng: Rng,
+): SnakeState {
+  const cfg = arena.config;
+  const speeds = cfg.speeds[arena.level];
+  const spawn = opts.isBot ? randomSpawn(arena, rng) : humanSpawn(arena, rng);
+
+  const snake: SnakeState = {
+    id: opts.id,
+    name: opts.name,
+    isBot: opts.isBot,
+    colorIndex: hashId(opts.id) % SNAKE_COLORS,
+    headX: spawn.x,
+    headY: spawn.y,
+    heading: spawn.heading,
+    targetHeading: spawn.heading,
     speed: speeds.base,
     maxSpeed: speeds.max,
-    snakeRadius: config.snakeRadius,
-    segmentCount: config.startSegments,
+    snakeRadius: cfg.snakeRadius,
+    segmentCount: cfg.startSegments,
     trail: [],
     segments: [],
-    orbs: [],
-    nextOrbId: 1,
-    challengePhase: "idle",
-    challenge: null,
-    answers: [],
-    challengeTimer: config.challengeFirstDelaySeconds,
+    alive: true,
+    deathReason: null,
     score: 0,
     streak: 0,
     bestStreak: 0,
     multiplier: 1,
     correct: 0,
     attempts: 0,
-    elapsed: 0,
-    phase: "playing",
-    deathReason: null,
-    tick: 0,
-    rngState: rng.state,
-    events: [],
+    kills: 0,
+    answers: [],
+    answered: arena.challengePhase === "active" ? false : true,
+    botTimer: rng.float(0, 1.5),
+    botWanderHeading: spawn.heading,
   };
+  seedTrail(snake, cfg);
+  recomputeSegments(snake, cfg);
 
-  seedTrail(world);
-  recomputeSegments(world);
-  ensureFood(world, rng);
-  world.rngState = rng.state;
-  return world;
+  // Joining mid-challenge? Give the newcomer its answer ring too.
+  if (arena.challengePhase === "active") spawnAnswersForSnake(arena, snake, rng);
+  return snake;
 }
 
-function die(world: WorldState, reason: DeathReason): void {
-  world.phase = "dead";
-  world.deathReason = reason;
-  world.events.push({ type: "dead", reason, x: world.headX, y: world.headY });
+/** Add a human player and trim a bot so the population stays ~botTarget. */
+export function addHuman(arena: ArenaState, id: string, name: string): SnakeState {
+  const rng = new Rng(arena.rngState);
+  const snake = createSnake(arena, { id, name, isBot: false }, rng);
+  arena.snakes.push(snake);
+  manageBots(arena, rng);
+  arena.rngState = rng.state;
+  return snake;
 }
 
-export function stepWorld(world: WorldState, dt: number, commands: Command[]): void {
-  if (world.phase !== "playing") return;
-
-  world.events = [];
-  const rng = new Rng(world.rngState);
-
-  for (const cmd of commands) {
-    if (cmd.type === "steer") world.targetHeading = cmd.angle;
-  }
-
-  advanceSnake(world, dt);
-  const wallDied = handleWalls(world); // soft clamps; deadly reports a hit
-  pushTrail(world);
-  recomputeSegments(world);
-  const selfDied = !wallDied && isSelfHit(world);
-
-  if (wallDied || selfDied) {
-    die(world, wallDied ? "wall" : "self");
-    world.rngState = rng.state;
-    world.tick++;
-    return;
-  }
-
-  // Eat plain food → small steady growth.
-  const orbIdx = findEatenOrb(world);
-  if (orbIdx >= 0) {
-    const orb = world.orbs[orbIdx];
-    world.orbs.splice(orbIdx, 1);
-    world.segmentCount += world.config.foodGrowth;
-    world.score += world.config.foodScore;
-    world.events.push({ type: "food", x: orb.x, y: orb.y });
-    ensureFood(world, rng);
-  }
-
-  // Eat an answer (check before advancing the clock so last-moment eats count).
-  if (world.challengePhase === "active") {
-    const ansIdx = findEatenAnswer(world);
-    if (ansIdx >= 0) resolveAnswer(world, ansIdx);
-  }
-  updateChallenge(world, dt, rng);
-
-  world.elapsed += dt;
-  world.rngState = rng.state;
-  world.tick++;
+export function removeSnake(arena: ArenaState, id: string): void {
+  const i = arena.snakes.findIndex((s) => s.id === id);
+  if (i >= 0) arena.snakes.splice(i, 1);
 }
 
-/** Force the run to end (e.g. the player taps "Terminar"). */
-export function quitRun(world: WorldState): void {
-  if (world.phase !== "playing") return;
-  world.events = [];
-  die(world, "quit");
+function die(arena: ArenaState, snake: SnakeState, reason: DeathReason, rng: Rng): void {
+  if (!snake.alive) return;
+  snake.alive = false;
+  snake.deathReason = reason;
+  scatterDeathFood(arena, snake, rng);
+  arena.events.push({ type: "dead", id: snake.id, reason, x: snake.headX, y: snake.headY });
 }
 
-export class Simulation {
-  state: WorldState;
+/** Force one snake's run to end (e.g. a human tapped "Terminar"). */
+export function quitSnake(arena: ArenaState, id: string): void {
+  const snake = arena.snakes.find((s) => s.id === id);
+  if (!snake || !snake.alive) return;
+  const rng = new Rng(arena.rngState);
+  die(arena, snake, "quit", rng);
+  arena.rngState = rng.state;
+}
+
+/** Spawn/trim bots so there are ~botTarget snakes alive (bots yield to humans). */
+function manageBots(arena: ArenaState, rng: Rng): void {
+  const cfg = arena.config;
+  const alive = arena.snakes.filter((s) => s.alive);
+  const humans = alive.filter((s) => !s.isBot).length;
+  const desiredBots = Math.max(0, Math.min(cfg.botTarget - humans, cfg.maxSnakes - humans));
+  let aliveBots = alive.filter((s) => s.isBot);
+
+  while (aliveBots.length < desiredBots && arena.snakes.length < cfg.maxSnakes) {
+    const seq = arena.botSeq++;
+    const name = BOT_NAMES[seq % BOT_NAMES.length];
+    const bot = createSnake(arena, { id: `bot-${seq}`, name, isBot: true }, rng);
+    arena.snakes.push(bot);
+    aliveBots.push(bot);
+  }
+
+  // Trim surplus bots: drop the ones farthest from any human (off everyone's screen).
+  if (aliveBots.length > desiredBots) {
+    const humanSnakes = alive.filter((s) => !s.isBot);
+    const farness = (b: SnakeState): number => {
+      if (humanSnakes.length === 0) return 0;
+      let min = Infinity;
+      for (const h of humanSnakes) {
+        const dx = b.headX - h.headX;
+        const dy = b.headY - h.headY;
+        min = Math.min(min, dx * dx + dy * dy);
+      }
+      return min;
+    };
+    aliveBots.sort((a, b) => farness(b) - farness(a));
+    const toRemove = aliveBots.slice(0, aliveBots.length - desiredBots);
+    for (const b of toRemove) removeSnake(arena, b.id);
+  }
+}
+
+export function stepArena(arena: ArenaState, dt: number, steers: SteerInputs): void {
+  arena.events = [];
+  const rng = new Rng(arena.rngState);
+
+  // 1. Decisions: bots choose headings, humans supply theirs.
+  updateBots(arena, dt, rng);
+  for (const id in steers) {
+    const snake = arena.snakes.find((s) => s.id === id);
+    if (snake && snake.alive) snake.targetHeading = steers[id];
+  }
+
+  const cfg = arena.config;
+
+  // 2. Move every living snake; resolve walls + self-collision per snake.
+  for (const snake of arena.snakes) {
+    if (!snake.alive) continue;
+    advanceSnake(snake, cfg, dt);
+    const wallDied = handleWalls(snake, cfg);
+    pushTrail(snake, cfg);
+    recomputeSegments(snake, cfg);
+    if (wallDied) die(arena, snake, "wall", rng);
+    else if (isSelfHit(snake, cfg)) die(arena, snake, "self", rng);
+  }
+
+  // 3. Snake-vs-snake. Head→body kills the body owner; head→head, longer wins.
+  for (const kill of resolveSnakeCollisions(arena)) {
+    if (kill.killer) {
+      kill.killer.kills++;
+      arena.events.push({
+        type: "kill",
+        killerId: kill.killer.id,
+        victimId: kill.victim.id,
+        x: kill.victim.headX,
+        y: kill.victim.headY,
+      });
+    }
+    die(arena, kill.victim, "snake", rng);
+  }
+
+  // 4. Eating: plain food, death-food, and (during a challenge) answer orbs.
+  for (const snake of arena.snakes) {
+    if (!snake.alive) continue;
+
+    const orbIdx = findEatenOrb(snake, arena.food);
+    if (orbIdx >= 0) {
+      const orb = arena.food[orbIdx];
+      arena.food.splice(orbIdx, 1);
+      snake.segmentCount += cfg.foodGrowth;
+      snake.score += cfg.foodScore;
+      arena.events.push({ type: "food", id: snake.id, x: orb.x, y: orb.y });
+      ensureFood(arena, rng);
+    }
+
+    const deathIdx = findEatenDeathFood(snake, arena.deathFood);
+    if (deathIdx >= 0) {
+      const orb = arena.deathFood[deathIdx];
+      arena.deathFood.splice(deathIdx, 1);
+      snake.segmentCount += orb.growth;
+      snake.score += cfg.deathFoodScore;
+      arena.events.push({ type: "food", id: snake.id, x: orb.x, y: orb.y });
+    }
+
+    if (arena.challengePhase === "active" && !snake.answered) {
+      const ansIdx = findEatenAnswer(snake);
+      if (ansIdx >= 0) resolveAnswer(arena, snake, ansIdx);
+    }
+  }
+
+  // 5. Shared challenge clock.
+  updateChallenge(arena, dt, rng);
+
+  // 6. Housekeeping: drop dead bots, bound death-food, backfill population.
+  for (let i = arena.snakes.length - 1; i >= 0; i--) {
+    const s = arena.snakes[i];
+    if (s.isBot && !s.alive) arena.snakes.splice(i, 1);
+  }
+  if (arena.deathFood.length > DEATH_FOOD_CAP) {
+    arena.deathFood.splice(0, arena.deathFood.length - DEATH_FOOD_CAP);
+  }
+  manageBots(arena, rng);
+
+  arena.elapsed += dt;
+  arena.rngState = rng.state;
+  arena.tick++;
+}
+
+/**
+ * Arena — thin stateful wrapper over the pure functions. Holds the latest steer
+ * per snake (persisted across ticks until changed) so the server/local transport
+ * just funnels input in and reads snapshots out.
+ */
+export class Arena {
+  state: ArenaState;
+  private steers: SteerInputs = {};
 
   constructor(config: SimConfig, level: LevelId, seed: number) {
-    this.state = createWorld(config, level, seed);
+    this.state = createArena(config, level, seed);
   }
 
-  step(dt: number, commands: Command[]): void {
-    stepWorld(this.state, dt, commands);
+  addHuman(id: string, name: string): SnakeState {
+    return addHuman(this.state, id, name);
   }
 
-  quit(): void {
-    quitRun(this.state);
+  removeSnake(id: string): void {
+    removeSnake(this.state, id);
+    delete this.steers[id];
   }
 
-  snapshot(): WorldState {
+  setSteer(id: string, angle: number): void {
+    this.steers[id] = angle;
+  }
+
+  quit(id: string): void {
+    quitSnake(this.state, id);
+  }
+
+  step(dt: number): void {
+    stepArena(this.state, dt, this.steers);
+  }
+
+  snapshot(): ArenaState {
     return structuredClone(this.state);
   }
 }

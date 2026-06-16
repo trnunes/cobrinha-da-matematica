@@ -1,39 +1,52 @@
 /**
  * Transport — the multiplayer seam (PRD §7.4).
  *
- * GameScene talks ONLY to a Transport, never to Simulation directly. The MVP
- * ships LocalTransport (sim runs in-process). v2 ships SocketTransport (same
- * interface, talks WebSocket) — and nothing in the render layer changes.
+ * GameScene talks ONLY to a Transport, never to the Arena directly. Offline play
+ * ships LocalTransport (the arena runs in-process with bots). Online play ships
+ * SocketTransport (same interface, talks WebSocket to the PartyKit server). The
+ * render layer is identical in both cases — it just consumes ClientSnapshots.
  */
 
-import type { Command } from "../core/commands";
-import type { WorldState } from "../core/WorldState";
+import type { LevelId, SimConfig } from "../core/WorldState";
+import type { ClientSnapshot } from "./protocol";
 
-export type SnapshotListener = (snapshot: WorldState) => void;
+export type SnapshotListener = (snapshot: ClientSnapshot) => void;
+
+/** Handshake info, known once the session is established (offline: immediately). */
+export interface SessionInfo {
+  selfId: string;
+  level: LevelId;
+  config: SimConfig;
+}
 
 export interface Transport {
-  /** Begin the session; emits an initial snapshot synchronously. */
-  start(): void;
+  /** Begin the session and join as `name`. Fires onReady when established. */
+  start(name: string): void;
 
-  /** Tear down listeners / loops. */
-  stop(): void;
+  /** Subscribe to the handshake (selfId + config + level). */
+  onReady(listener: (info: SessionInfo) => void): void;
 
-  /** Send player input as a command (what a server would receive). */
-  sendCommand(cmd: Command): void;
-
-  /** Subscribe to authoritative snapshots (one per sim tick). */
+  /** Subscribe to per-tick snapshots of this player's view of the arena. */
   onSnapshot(listener: SnapshotListener): void;
 
+  /** Send the player's latest steer heading (radians). */
+  sendSteer(angle: number): void;
+
   /**
-   * Advance local time by `dtMs`. LocalTransport steps the in-process sim at a
-   * fixed rate here; a networked SocketTransport would no-op this and receive
-   * snapshots from the wire instead.
+   * Advance local time by `dtMs`. LocalTransport steps the in-process arena here;
+   * SocketTransport no-ops (snapshots arrive from the wire).
    */
   update(dtMs: number): void;
 
-  /** Pause/resume the simulation clock (pause button + tab blur). */
+  /** Pause/resume (offline pauses the arena; online just stops sending input). */
   setPaused(paused: boolean): void;
 
-  /** End the run now (player tapped "Terminar"); emits a final dead snapshot. */
+  /** Request a respawn after dying. */
+  respawn(): void;
+
+  /** End this player's run now ("Terminar"); emits a final dead snapshot. */
   quit(): void;
+
+  /** Tear down listeners / sockets / loops. */
+  stop(): void;
 }

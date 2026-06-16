@@ -1,19 +1,21 @@
 /**
- * WorldState — plain, serializable game state (PRD §7.2).
+ * WorldState — plain, serializable game state (PRD §7.2), multiplayer arena.
  *
- * Slither-style redesign: the snake roams a large world eating plain food orbs to
- * grow steadily; periodically a math challenge appears (answer orbs spawn near the
- * snake) and a correct answer gives a big growth boost. Collisions are
- * configurable (soft/deadly walls, optional self-collision) so we can A/B test.
+ * The world is now an ARENA: many snakes (human + bot) roam one large field
+ * eating plain food to grow. A single SHARED math challenge appears on a global
+ * timer; each snake gets its own ring of answer orbs around its head, and only
+ * the snake that eats the correct orb is boosted. Snakes can kill each other:
+ * when a head touches another snake's body the body's owner dies and its mass is
+ * scattered as "death food"; head-on, the longer snake survives (tie = both die).
  *
  * Hard rules for this file: no Phaser, no DOM, no methods inside the stored shape.
+ * Everything here is structuredClone-able so it can travel over the wire.
  */
 
 export type LevelId = "comecando" | "praticando" | "desafio";
 export type Operator = "+" | "-" | "×";
-export type Phase = "playing" | "dead";
 export type WallMode = "soft" | "deadly";
-export type DeathReason = "wall" | "self" | "quit";
+export type DeathReason = "wall" | "self" | "snake" | "quit";
 export type ChallengePhase = "idle" | "active";
 
 export interface CollisionConfig {
@@ -26,7 +28,7 @@ export interface CollisionConfig {
 
 /**
  * All gameplay tuning lives here and is passed *into* the core, never imported
- * from the game layer. Comes from game/constants.ts (§13, retuned for slither).
+ * from the game layer. Comes from game/constants.ts.
  */
 export interface SimConfig {
   worldWidth: number;
@@ -45,12 +47,12 @@ export interface SimConfig {
 
   collision: CollisionConfig;
 
-  // Plain food orbs
+  // Plain food orbs (scattered over the whole arena)
   foodTarget: number; // how many to keep in the world
   foodRadius: number;
   foodGrowth: number; // segments gained per food orb
   foodScore: number;
-  foodMinFromHead: number; // don't spawn food right on the head
+  foodMinFromHead: number; // don't spawn food right on a head
 
   // Math challenge
   challengeIntervalSeconds: number; // idle gap between challenges
@@ -63,6 +65,15 @@ export interface SimConfig {
   correctBoostSegments: number; // big growth for a correct answer
   correctBaseScore: number;
   wrongShrinkSegments: number; // gentle penalty
+
+  // Multiplayer arena
+  botTarget: number; // keep at least this many snakes alive (humans + bots)
+  maxSnakes: number; // hard cap on total snakes
+  aoiRadius: number; // server only sends snakes whose head is within this of you
+  deathFoodSpacing: number; // sample a dead snake's body every N px into food
+  deathFoodGrowth: number; // segments gained per death-food orb
+  deathFoodScore: number;
+  respawnAfterDeath: boolean; // bots respawn; humans choose
 }
 
 export interface Point {
@@ -83,6 +94,11 @@ export interface AnswerOrb extends Orb {
   isCorrect: boolean;
 }
 
+/** Special food dropped by a dead snake — worth more growth than plain food. */
+export interface DeathFood extends Orb {
+  growth: number;
+}
+
 export interface Challenge {
   text: string;
   operator: Operator;
@@ -91,29 +107,17 @@ export interface Challenge {
   answer: number;
 }
 
-export type SimEvent =
-  | { type: "food"; x: number; y: number }
-  | { type: "challengeStart" }
-  | {
-      type: "correct";
-      gained: number;
-      boost: number;
-      multiplier: number;
-      streak: number;
-      x: number;
-      y: number;
-      value: number;
-    }
-  | { type: "wrong"; correctValue: number; x: number; y: number }
-  | { type: "challengeExpire" }
-  | { type: "speedUp"; speed: number }
-  | { type: "dead"; reason: DeathReason; x: number; y: number };
+/**
+ * One snake in the arena. Each is fully self-contained (own trail, scoring and
+ * answer orbs) so a snake can be added/removed without touching the others.
+ */
+export interface SnakeState {
+  id: string;
+  name: string;
+  isBot: boolean;
+  colorIndex: number;
 
-export interface WorldState {
-  config: SimConfig;
-  level: LevelId;
-
-  // Snake — authoritative.
+  // Kinematics — authoritative.
   headX: number;
   headY: number;
   heading: number;
@@ -125,28 +129,66 @@ export interface WorldState {
   trail: Point[];
   segments: Point[];
 
-  // Plain food field.
-  orbs: Orb[];
-  nextOrbId: number;
+  // Life.
+  alive: boolean;
+  deathReason: DeathReason | null;
 
-  // Math challenge state machine.
-  challengePhase: ChallengePhase;
-  challenge: Challenge | null;
-  answers: AnswerOrb[];
-  challengeTimer: number; // idle: time to next; active: time left to answer
-
-  // Scoring.
+  // Scoring (per snake).
   score: number;
   streak: number;
   bestStreak: number;
   multiplier: number;
   correct: number;
   attempts: number;
+  kills: number;
 
-  // Run state.
-  elapsed: number; // seconds played (for stats)
-  phase: Phase;
-  deathReason: DeathReason | null;
+  // Per-snake answer orbs for the current shared challenge.
+  answers: AnswerOrb[];
+  answered: boolean; // already resolved this challenge round?
+
+  // Bot steering memory (deterministic; unused for humans).
+  botTimer: number;
+  botWanderHeading: number;
+}
+
+export type SimEvent =
+  | { type: "food"; id: string; x: number; y: number }
+  | { type: "challengeStart" }
+  | {
+      type: "correct";
+      id: string;
+      gained: number;
+      boost: number;
+      multiplier: number;
+      streak: number;
+      x: number;
+      y: number;
+      value: number;
+    }
+  | { type: "wrong"; id: string; correctValue: number; x: number; y: number }
+  | { type: "challengeExpire" }
+  | { type: "speedUp"; id: string; speed: number }
+  | { type: "kill"; killerId: string; victimId: string; x: number; y: number }
+  | { type: "dead"; id: string; reason: DeathReason; x: number; y: number };
+
+export interface ArenaState {
+  config: SimConfig;
+  level: LevelId;
+
+  snakes: SnakeState[];
+
+  // Plain food field + special death food.
+  food: Orb[];
+  deathFood: DeathFood[];
+  nextOrbId: number;
+
+  // Single shared math challenge (the question is global; orbs are per-snake).
+  challenge: Challenge | null;
+  challengePhase: ChallengePhase;
+  challengeTimer: number; // idle: time to next; active: time left to answer
+
+  botSeq: number; // per-arena counter for deterministic bot ids/names
+  elapsed: number; // seconds the arena has been running
   tick: number;
 
   rngState: number;

@@ -4,3 +4,8 @@ dist/
 *.log
 .DS_Store
 .vite/
+
+# Local tooling / dev artifacts
+.claude/
+.codex-run/
+.partykit/

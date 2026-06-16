@@ -1,14 +1,17 @@
 /**
- * movement.ts — heading + trail-following, fixed timestep (§5, §7).
+ * movement.ts — heading + trail-following, fixed timestep (§5, §7), per snake.
  *
- * The snake has a heading and a target heading (from steer commands). Each tick
- * the heading turns toward the target at a capped rate (so there is no instant
- * reverse into itself), the head advances, the trail records head history, and
- * the rendered body segments are placed at fixed arc-length intervals back along
- * that trail. All pure float math → deterministic.
+ * Each snake has a heading and a target heading (from steer commands / bot AI).
+ * Each tick the heading turns toward the target at a capped rate (no instant
+ * reverse), the head advances, the trail records head history, and the rendered
+ * body segments are placed at fixed arc-length intervals back along that trail.
+ * All pure float math → deterministic.
+ *
+ * These functions take a SimConfig explicitly (instead of reading it off a world)
+ * so they work for any snake in the arena and for the client-side body rebuild.
  */
 
-import type { Point, WorldState } from "../WorldState";
+import type { Point, SimConfig, SnakeState } from "../WorldState";
 
 const TWO_PI = Math.PI * 2;
 
@@ -34,52 +37,58 @@ function dist(a: Point, b: Point): number {
   return Math.sqrt(dx * dx + dy * dy);
 }
 
-/** Turn toward target heading and advance the head (wall clamp happens after). */
-export function advanceSnake(world: WorldState, dt: number): void {
-  const cfg = world.config;
-  world.heading = turnToward(world.heading, world.targetHeading, cfg.turnRate * dt);
-  const step = world.speed * dt;
-  world.headX += Math.cos(world.heading) * step;
-  world.headY += Math.sin(world.heading) * step;
+/** Turn toward target heading and advance the head (wall handling happens after). */
+export function advanceSnake(snake: SnakeState, cfg: SimConfig, dt: number): void {
+  snake.heading = turnToward(snake.heading, snake.targetHeading, cfg.turnRate * dt);
+  const step = snake.speed * dt;
+  snake.headX += Math.cos(snake.heading) * step;
+  snake.headY += Math.sin(snake.heading) * step;
 }
 
 /** How much trail history we need to place every segment, plus a small buffer. */
-function neededTrailDistance(world: WorldState): number {
-  return (world.segmentCount + 3) * world.config.segmentSpacing;
+function neededTrailDistance(snake: SnakeState, cfg: SimConfig): number {
+  return (snake.segmentCount + 3) * cfg.segmentSpacing;
 }
 
 /** Record the current head position and trim stale history. */
-export function pushTrail(world: WorldState): void {
-  world.trail.unshift({ x: world.headX, y: world.headY });
+export function pushTrail(snake: SnakeState, cfg: SimConfig): void {
+  snake.trail.unshift({ x: snake.headX, y: snake.headY });
 
-  const needed = neededTrailDistance(world);
+  const needed = neededTrailDistance(snake, cfg);
   let acc = 0;
-  let cut = world.trail.length;
-  for (let i = 1; i < world.trail.length; i++) {
-    acc += dist(world.trail[i - 1], world.trail[i]);
+  let cut = snake.trail.length;
+  for (let i = 1; i < snake.trail.length; i++) {
+    acc += dist(snake.trail[i - 1], snake.trail[i]);
     if (acc >= needed) {
       cut = i + 1;
       break;
     }
   }
-  if (cut < world.trail.length) world.trail.length = cut;
+  if (cut < snake.trail.length) snake.trail.length = cut;
 }
 
-/** Place the body chain at fixed arc-length intervals along the trail. */
-export function recomputeSegments(world: WorldState): void {
-  const spacing = world.config.segmentSpacing;
-  const trail = world.trail;
-  const out: Point[] = [{ x: world.headX, y: world.headY }];
+/**
+ * Place a body chain at fixed arc-length intervals along a trail. Pure helper so
+ * the client can rebuild a remote snake's body from the head samples it receives.
+ */
+export function buildSegments(
+  trail: Point[],
+  headX: number,
+  headY: number,
+  segmentCount: number,
+  spacing: number,
+): Point[] {
+  const out: Point[] = [{ x: headX, y: headY }];
 
   if (trail.length >= 2) {
     let segIndex = 1;
     let targetDist = spacing;
     let acc = 0; // distance from head to trail[i-1]
-    for (let i = 1; i < trail.length && segIndex < world.segmentCount; i++) {
+    for (let i = 1; i < trail.length && segIndex < segmentCount; i++) {
       const prev = trail[i - 1];
       const cur = trail[i];
       const segLen = dist(prev, cur);
-      while (segLen > 0 && acc + segLen >= targetDist && segIndex < world.segmentCount) {
+      while (segLen > 0 && acc + segLen >= targetDist && segIndex < segmentCount) {
         const t = (targetDist - acc) / segLen;
         out.push({ x: prev.x + (cur.x - prev.x) * t, y: prev.y + (cur.y - prev.y) * t });
         segIndex++;
@@ -92,22 +101,32 @@ export function recomputeSegments(world: WorldState): void {
   // Pad any remaining segments at the last known point (trail not long enough
   // yet, e.g. right after growing). They unfurl naturally over the next ticks.
   const last = out[out.length - 1];
-  while (out.length < world.segmentCount) out.push({ x: last.x, y: last.y });
+  while (out.length < segmentCount) out.push({ x: last.x, y: last.y });
 
-  world.segments = out;
+  return out;
+}
+
+/** Recompute the body chain for an authoritative snake. */
+export function recomputeSegments(snake: SnakeState, cfg: SimConfig): void {
+  snake.segments = buildSegments(
+    snake.trail,
+    snake.headX,
+    snake.headY,
+    snake.segmentCount,
+    cfg.segmentSpacing,
+  );
 }
 
 /** Seed the trail backward from the head so the snake starts as a clean line. */
-export function seedTrail(world: WorldState): void {
-  const cfg = world.config;
-  const stepLen = Math.max(1, world.speed / cfg.simTickHz);
-  const needed = neededTrailDistance(world);
+export function seedTrail(snake: SnakeState, cfg: SimConfig): void {
+  const stepLen = Math.max(1, snake.speed / cfg.simTickHz);
+  const needed = neededTrailDistance(snake, cfg);
   const count = Math.ceil(needed / stepLen) + 2;
-  const cos = Math.cos(world.heading);
-  const sin = Math.sin(world.heading);
+  const cos = Math.cos(snake.heading);
+  const sin = Math.sin(snake.heading);
   const trail: Point[] = [];
   for (let i = 0; i < count; i++) {
-    trail.push({ x: world.headX - cos * stepLen * i, y: world.headY - sin * stepLen * i });
+    trail.push({ x: snake.headX - cos * stepLen * i, y: snake.headY - sin * stepLen * i });
   }
-  world.trail = trail;
+  snake.trail = trail;
 }

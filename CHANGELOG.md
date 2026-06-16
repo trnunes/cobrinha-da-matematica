@@ -2,7 +2,38 @@
 
 Todas as mudanças relevantes deste projeto são registradas aqui.
 
-## [Unreleased] — branch `feature/slither-arena` — Slither redesign
+## [Unreleased] — branch `feature/slither-arena` — Multiplayer arena
+
+Turns the single-player slither into a **real multiplayer arena**, additively, by
+reusing the §7 headless/deterministic core — the same `Arena` sim runs in-process
+offline or inside the authoritative server online, with no change to the render layer.
+
+### Added
+
+- **Multi-snake arena core:** `WorldState` becomes `ArenaState` + `SnakeState`;
+  `Simulation` exposes `stepArena(dt, steers)` and an `Arena` class. Many snakes share one
+  world; everything stays deterministic (bots included) and snapshot-able.
+- **Snake-vs-snake collisions + death-to-food:** head→body kills the **body's owner** and
+  scatters its mass as *death food* the attacker can eat; head→head the **longer survives**
+  (tie = both die). (`core/rules/collision.ts`.)
+- **Single shared challenge, per-player orbs:** one global question on a timer; each snake
+  gets its own answer ring around its head; only the snake that eats its correct orb is
+  boosted; the question rotates on the global timer. (`core/rules/challenge.ts`.)
+- **Bots that backfill:** deterministic AI (`core/rules/bots.ts`) keeps the arena lively
+  and yields slots as humans join.
+- **Online transport (PartyKit):** authoritative server `party/arena-server.ts` (Cloudflare
+  Durable Object) ticks the arena and sends each client an AOI snapshot;
+  `net/SocketTransport.ts` talks to it via `partysocket`. `LocalTransport` now runs the
+  arena with bots for offline play. Start screen has a player **name** + **Online/Offline**.
+- **Efficient wire protocol** (`net/protocol.ts`): snakes are sent **head-only** (the client
+  rebuilds bodies via `movement.buildSegments`), food/snakes are **area-of-interest culled**,
+  plus a live leaderboard. Multi-snake renderer (`SnakesView`) with per-snake colours,
+  name tags, the local player's halo, and client-side interpolation.
+- Scripts: `dev:party`, `deploy:party`; `VITE_PARTYKIT_HOST` env for custom/deployed hosts.
+- Core tests extended: determinism with bots, shared-challenge per-snake orbs, all three
+  snake-vs-snake outcomes, death-food, and bot population/backfill.
+
+## [Earlier in this branch] — Slither redesign
 
 Reworks the game from timed rounds into a slither.io-style loop, keeping the §7
 headless/deterministic core + transport architecture intact.

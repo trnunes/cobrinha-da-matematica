@@ -165,6 +165,72 @@ function drawSnakeBody(ctx: Ctx, w: number, h: number): void {
   ctx.fill();
 }
 
+/** Neutral white head disc (no eyes) — tinted per-snake at runtime via setTint. */
+function drawSnakeHeadBase(ctx: Ctx, w: number, h: number): void {
+  const cx = w / 2;
+  const cy = h / 2;
+  const r = 28;
+  ctx.fillStyle = hex(0xffffff);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  // darker edge ring (multiplies with the tint into a deeper shade)
+  ctx.strokeStyle = rgba(0x000000, 0.18);
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r - 2, 0, Math.PI * 2);
+  ctx.stroke();
+  // soft top highlight
+  ctx.fillStyle = rgba(0xffffff, 0.55);
+  ctx.beginPath();
+  ctx.ellipse(cx - 6, cy - 8, 14, 9, -0.4, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** Neutral white body disc — tinted per-snake at runtime. */
+function drawSnakeBodyBase(ctx: Ctx, w: number, h: number): void {
+  const cx = w / 2;
+  const cy = h / 2;
+  const r = 26;
+  ctx.fillStyle = hex(0xffffff);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = rgba(0x000000, 0.18);
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r - 2, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = rgba(0xffffff, 0.4);
+  ctx.beginPath();
+  ctx.ellipse(cx - 5, cy - 7, 11, 7, -0.4, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** Eyes + smile overlay (transparent), drawn untinted on top of any head. Faces +x. */
+function drawSnakeEyes(ctx: Ctx, w: number, h: number): void {
+  const cx = w / 2;
+  const cy = h / 2;
+  const eyeOffsetX = 8;
+  const eyeOffsetY = 11;
+  for (const dy of [-eyeOffsetY, eyeOffsetY]) {
+    ctx.fillStyle = hex(PALETTE.eye);
+    ctx.beginPath();
+    ctx.arc(cx + eyeOffsetX, cy + dy, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = hex(PALETTE.pupil);
+    ctx.beginPath();
+    ctx.arc(cx + eyeOffsetX + 2.5, cy + dy, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.strokeStyle = rgba(0x000000, 0.35);
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.arc(cx + 12, cy, 7, -0.5, 0.5);
+  ctx.stroke();
+}
+
 function makeBubbleDrawer(color: number) {
   return (ctx: Ctx, w: number, h: number): void => {
     const cx = w / 2;
@@ -315,6 +381,9 @@ export function generateAllTextures(scene: Phaser.Scene): void {
   canvasTexture(scene, TEXTURE.food, 32, 32, drawFood);
   canvasTexture(scene, TEXTURE.snakeHead, 64, 64, drawSnakeHead);
   canvasTexture(scene, TEXTURE.snakeBody, 56, 56, drawSnakeBody);
+  canvasTexture(scene, TEXTURE.snakeHeadBase, 64, 64, drawSnakeHeadBase);
+  canvasTexture(scene, TEXTURE.snakeBodyBase, 56, 56, drawSnakeBodyBase);
+  canvasTexture(scene, TEXTURE.snakeEyes, 64, 64, drawSnakeEyes);
   PALETTE.bubble.forEach((color, i) => {
     canvasTexture(scene, TEXTURE.bubble[i], 128, 128, makeBubbleDrawer(color));
   });

@@ -1,0 +1,228 @@
+/**
+ * protocol.ts — the wire contract shared by client and server.
+ *
+ * Efficiency strategy: the server is authoritative for each snake's HEAD (x, y,
+ * heading) and length; it does NOT ship the hundreds of body points. The client
+ * reconstructs every body locally by accumulating head samples into a trail and
+ * running the same arc-length placement the sim uses (movement.buildSegments).
+ * Combined with area-of-interest (AOI) culling — only snakes/food near you are
+ * sent — the per-tick payload stays small no matter how long snakes grow.
+ *
+ * `arenaView` projects the authoritative ArenaState into one player's ClientSnapshot.
+ * Both LocalTransport (offline) and the PartyKit server use it, so the render path
+ * is identical online and offline.
+ */
+
+import type {
+  AnswerOrb,
+  ArenaState,
+  ChallengePhase,
+  DeathReason,
+  LevelId,
+  SimConfig,
+  SimEvent,
+} from "../core/WorldState";
+
+/** A snake as seen on the wire: head + length only; the client rebuilds the body. */
+export interface NetSnake {
+  id: string;
+  name: string;
+  isBot: boolean;
+  colorIndex: number;
+  alive: boolean;
+  x: number;
+  y: number;
+  heading: number;
+  length: number;
+  radius: number;
+}
+
+/** Compact orb (plain food or death-food). */
+export interface NetOrb {
+  id: number;
+  x: number;
+  y: number;
+  r: number;
+  c: number;
+}
+
+export interface SelfStats {
+  id: string;
+  score: number;
+  length: number;
+  streak: number;
+  multiplier: number;
+  correct: number;
+  attempts: number;
+  bestStreak: number;
+  kills: number;
+  alive: boolean;
+  deathReason: DeathReason | null;
+}
+
+export interface ChallengeView {
+  phase: ChallengePhase;
+  text: string | null;
+  answer: number | null;
+  timer: number;
+  timeout: number;
+}
+
+export interface LeaderRow {
+  id: string;
+  name: string;
+  length: number;
+  score: number;
+  isBot: boolean;
+  isSelf: boolean;
+  rank: number; // 1-based position among ALL snakes by length
+}
+
+/** Everything one client needs to render its view of the arena for one tick. */
+export interface ClientSnapshot {
+  selfId: string;
+  tick: number;
+  worldWidth: number;
+  worldHeight: number;
+  me: SelfStats | null;
+  challenge: ChallengeView;
+  answers: AnswerOrb[]; // this player's own answer ring
+  snakes: NetSnake[]; // self + AOI-visible others (head only)
+  food: NetOrb[]; // AOI-visible plain food
+  deathFood: NetOrb[]; // AOI-visible death-food
+  events: SimEvent[]; // global + nearby events, for FX
+  leaderboard: LeaderRow[];
+}
+
+// ── messages ──────────────────────────────────────────────────────────────────
+
+export type ClientMessage =
+  | { t: "join"; name: string }
+  | { t: "steer"; angle: number }
+  | { t: "respawn" }
+  | { t: "quit" };
+
+export type ServerMessage =
+  | { t: "welcome"; selfId: string; level: LevelId; config: SimConfig }
+  | { t: "snap"; snap: ClientSnapshot };
+
+// ── projection ──────────────────────────────────────────────────────────────────
+
+const LEADERBOARD_SIZE = 8;
+
+function near(x: number, y: number, cx: number, cy: number, r2: number): boolean {
+  const dx = x - cx;
+  const dy = y - cy;
+  return dx * dx + dy * dy <= r2;
+}
+
+/**
+ * Build one player's snapshot from the authoritative arena. `viewRadius` is the
+ * AOI radius around the player's head (offline passes a generous value; the
+ * server uses config.aoiRadius).
+ */
+export function arenaView(
+  arena: ArenaState,
+  selfId: string,
+  viewRadius: number,
+): ClientSnapshot {
+  const self = arena.snakes.find((s) => s.id === selfId) ?? null;
+  const cx = self ? self.headX : arena.config.worldWidth / 2;
+  const cy = self ? self.headY : arena.config.worldHeight / 2;
+  const r2 = viewRadius * viewRadius;
+
+  const snakes: NetSnake[] = [];
+  for (const s of arena.snakes) {
+    if (s !== self && !near(s.headX, s.headY, cx, cy, r2)) continue;
+    snakes.push({
+      id: s.id,
+      name: s.name,
+      isBot: s.isBot,
+      colorIndex: s.colorIndex,
+      alive: s.alive,
+      x: s.headX,
+      y: s.headY,
+      heading: s.heading,
+      length: s.segmentCount,
+      radius: s.snakeRadius,
+    });
+  }
+
+  const food: NetOrb[] = [];
+  for (const o of arena.food) {
+    if (near(o.x, o.y, cx, cy, r2)) food.push({ id: o.id, x: o.x, y: o.y, r: o.radius, c: o.colorIndex });
+  }
+  const deathFood: NetOrb[] = [];
+  for (const o of arena.deathFood) {
+    if (near(o.x, o.y, cx, cy, r2)) {
+      deathFood.push({ id: o.id, x: o.x, y: o.y, r: o.radius, c: o.colorIndex });
+    }
+  }
+
+  // Events: keep global (coordless) ones and those about self or near the view.
+  const events: SimEvent[] = [];
+  for (const e of arena.events) {
+    if ("x" in e) {
+      const isSelf = "id" in e && e.id === selfId;
+      const isSelfKill =
+        e.type === "kill" && (e.killerId === selfId || e.victimId === selfId);
+      if (isSelf || isSelfKill || near(e.x, e.y, cx, cy, r2)) events.push(e);
+    } else {
+      events.push(e);
+    }
+  }
+
+  // Rank ALL snakes by length, then show the top N plus every human (so players
+  // always see themselves and each other, even when bots are longer). Tie-break
+  // on id for a stable order.
+  const ranked = arena.snakes
+    .slice()
+    .sort((a, b) => b.segmentCount - a.segmentCount || (a.id < b.id ? -1 : 1));
+  const leaderboard: LeaderRow[] = ranked
+    .map((s, i) => ({ s, rank: i + 1 }))
+    .filter(({ s, rank }) => rank <= LEADERBOARD_SIZE || !s.isBot)
+    .map(({ s, rank }) => ({
+      id: s.id,
+      name: s.name,
+      length: s.segmentCount,
+      score: s.score,
+      isBot: s.isBot,
+      isSelf: s.id === selfId,
+      rank,
+    }));
+
+  return {
+    selfId,
+    tick: arena.tick,
+    worldWidth: arena.config.worldWidth,
+    worldHeight: arena.config.worldHeight,
+    me: self
+      ? {
+          id: self.id,
+          score: self.score,
+          length: self.segmentCount,
+          streak: self.streak,
+          multiplier: self.multiplier,
+          correct: self.correct,
+          attempts: self.attempts,
+          bestStreak: self.bestStreak,
+          kills: self.kills,
+          alive: self.alive,
+          deathReason: self.deathReason,
+        }
+      : null,
+    challenge: {
+      phase: arena.challengePhase,
+      text: arena.challenge?.text ?? null,
+      answer: arena.challenge?.answer ?? null,
+      timer: arena.challengeTimer,
+      timeout: arena.config.challengeTimeoutSeconds,
+    },
+    answers: self ? self.answers.map((a) => ({ ...a })) : [],
+    snakes,
+    food,
+    deathFood,
+    events,
+    leaderboard,
+  };
+}

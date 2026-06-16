@@ -1,15 +1,15 @@
 /**
- * StartScene — title, level select, collision settings (for A/B testing), and the
- * local best length for the selected level. Big touch-friendly "Começar".
+ * StartScene — title, **age picker** (which auto-selects the math level), player
+ * name, and Online/Offline start. Keeping config to a single age question makes
+ * setup trivial for a kid/parent; collision rules use sensible defaults.
  */
 import Phaser from "phaser";
-import type { CollisionConfig, LevelId, WallMode } from "../../core/WorldState";
+import type { CollisionConfig, LevelId } from "../../core/WorldState";
 import {
   DEFAULT_COLLISION,
   LEVELS,
   LOGICAL_HEIGHT,
   LOGICAL_WIDTH,
-  NECK_GRACE_SEGMENTS,
   PALETTE,
   TEXTURE,
 } from "../constants";
@@ -19,14 +19,25 @@ import { CX, installDesignFit, rowX } from "../ui/Layout";
 import { LocalProgress } from "../systems/LocalProgress";
 import { SCENE_KEYS, type GameStartData } from "../types";
 
-export class StartScene extends Phaser.Scene {
-  private selected: LevelId = "comecando";
-  private wallMode: WallMode = DEFAULT_COLLISION.wallMode;
-  private selfCollision = DEFAULT_COLLISION.selfCollision;
+const NAME_KEY = "cobrinha-player-name";
+const AGE_KEY = "cobrinha-player-age";
+const AGES = [5, 6, 7, 8, 9, 10] as const;
+const DEFAULT_AGE = 7;
 
-  private levelButtons: Map<LevelId, Button> = new Map();
-  private wallButton?: Button;
-  private bodyButton?: Button;
+/** Map a child's age to the appropriate math level. */
+function ageToLevel(age: number): LevelId {
+  if (age <= 6) return "comecando";
+  if (age <= 8) return "praticando";
+  return "desafio";
+}
+
+export class StartScene extends Phaser.Scene {
+  private age = DEFAULT_AGE;
+  private playerName = "Você";
+
+  private ageButtons = new Map<number, Button>();
+  private nameButton?: Button;
+  private levelText?: Phaser.GameObjects.Text;
   private bestText?: Phaser.GameObjects.Text;
   private starImages: Phaser.GameObjects.Image[] = [];
 
@@ -36,121 +47,157 @@ export class StartScene extends Phaser.Scene {
 
   create(): void {
     installDesignFit(this);
+    this.playerName = this.loadName();
+    this.age = this.loadAge();
     this.add.image(CX, LOGICAL_HEIGHT / 2, TEXTURE.bg).setDisplaySize(LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
     addText(this, CX, 64, "Cobrinha da Matemática", 52, PALETTE.snakeEdge, {
       stroke: "#ffffff",
       strokeThickness: 6,
     });
-    addText(this, CX, 110, "Cresça comendo as bolhas — acerte as contas para crescer mais rápido!", 22, PALETTE.textSoft);
-    addText(this, CX, 148, "Setas/WASD ou arraste para guiar. De vez em quando aparece um desafio de matemática!", 18, PALETTE.textSoft);
+    addText(this, CX, 110, "Arena multiplayer — cresça comendo, acerte as contas e desvie das outras cobras!", 22, PALETTE.textSoft);
+    addText(this, CX, 148, "Cobra MAIOR vence ao encostar em outra. Setas/WASD ou arraste para guiar.", 18, PALETTE.textSoft);
 
-    addText(this, CX, 188, "Escolha o nível:", 22, PALETTE.textDark);
-    const xs = rowX(CX, 296, LEVELS.length);
-    LEVELS.forEach((meta, i) => {
+    addText(this, CX, 206, "Quantos anos você tem?", 26, PALETTE.textDark);
+    const xs = rowX(CX, 720, AGES.length);
+    AGES.forEach((age, i) => {
       const btn = createButton(this, {
         x: xs[i],
-        y: 234,
-        width: 240,
+        y: 262,
+        width: 104,
         height: 72,
-        label: meta.label,
-        fontSize: 28,
-        onClick: () => this.selectLevel(meta.id),
-        selected: meta.id === this.selected,
+        label: String(age),
+        fontSize: 32,
+        onClick: () => this.selectAge(age),
+        selected: age === this.age,
       });
-      this.levelButtons.set(meta.id, btn);
-      addText(this, xs[i], 286, meta.desc, 18, PALETTE.textSoft);
+      this.ageButtons.set(age, btn);
     });
 
-    addText(this, CX, 330, "Colisão (para testar):", 20, PALETTE.textDark);
-    const toggleXs = rowX(CX, 330, 2);
-    this.wallButton = createButton(this, {
-      x: toggleXs[0],
-      y: 374,
-      width: 300,
-      height: 58,
-      label: "",
-      fontSize: 22,
-      onClick: () => this.toggleWalls(),
-    });
-    this.bodyButton = createButton(this, {
-      x: toggleXs[1],
-      y: 374,
-      width: 300,
-      height: 58,
-      label: "",
-      fontSize: 22,
-      onClick: () => this.toggleBody(),
-    });
-    this.refreshToggles();
+    this.levelText = addText(this, CX, 332, "", 22, PALETTE.primaryDark);
+    this.bestText = addText(this, CX, 392, "", 22, PALETTE.textDark);
 
-    this.bestText = addText(this, CX, 436, "", 24, PALETTE.textDark);
-
-    createButton(this, {
+    this.nameButton = createButton(this, {
       x: CX,
-      y: 520,
-      width: 320,
+      y: 458,
+      width: 360,
+      height: 52,
+      label: "",
+      fontSize: 22,
+      fill: PALETTE.textSoft,
+      onClick: () => this.editName(),
+    });
+    this.refreshName();
+
+    const startXs = rowX(CX, 360, 2);
+    createButton(this, {
+      x: startXs[0],
+      y: 540,
+      width: 340,
       height: 74,
-      label: "Começar  ▶",
-      fontSize: 34,
-      onClick: () => this.start(),
+      label: "Online ▶",
+      fontSize: 32,
+      onClick: () => this.start(true),
+    });
+    createButton(this, {
+      x: startXs[1],
+      y: 540,
+      width: 340,
+      height: 74,
+      label: "Offline (com bots)",
+      fontSize: 26,
+      fill: PALETTE.warn,
+      onClick: () => this.start(false),
     });
 
-    addText(this, CX, 602, "Sem tempo • cresça o quanto quiser • aprender brincando", 15, PALETTE.textSoft);
+    addText(this, CX, 600, "Online: jogue com pessoas de verdade • Offline: treine contra bots", 15, PALETTE.textSoft);
 
+    this.refreshLevel();
     this.refreshBest();
   }
 
-  private selectLevel(level: LevelId): void {
-    this.selected = level;
-    for (const [id, btn] of this.levelButtons) btn.setSelected(id === level);
+  private selectAge(age: number): void {
+    this.age = age;
+    for (const [a, btn] of this.ageButtons) btn.setSelected(a === age);
+    try {
+      localStorage.setItem(AGE_KEY, String(age));
+    } catch {
+      // ignore storage failures
+    }
+    this.refreshLevel();
     this.refreshBest();
   }
 
-  private toggleWalls(): void {
-    this.wallMode = this.wallMode === "deadly" ? "soft" : "deadly";
-    this.refreshToggles();
+  private refreshLevel(): void {
+    const level = ageToLevel(this.age);
+    const meta = LEVELS.find((l) => l.id === level);
+    this.levelText?.setText(`Matemática: ${meta?.label ?? level} (${meta?.desc ?? ""})`);
   }
 
-  private toggleBody(): void {
-    this.selfCollision = !this.selfCollision;
-    this.refreshToggles();
+  private loadName(): string {
+    try {
+      return localStorage.getItem(NAME_KEY) || "Você";
+    } catch {
+      return "Você";
+    }
   }
 
-  private refreshToggles(): void {
-    this.wallButton?.setLabel(this.wallMode === "deadly" ? "Paredes: Mortais" : "Paredes: Suaves");
-    this.bodyButton?.setLabel(this.selfCollision ? "Corpo: Bate" : "Corpo: Não bate");
+  private loadAge(): number {
+    try {
+      const v = parseInt(localStorage.getItem(AGE_KEY) || "", 10);
+      return AGES.includes(v as (typeof AGES)[number]) ? v : DEFAULT_AGE;
+    } catch {
+      return DEFAULT_AGE;
+    }
+  }
+
+  private refreshName(): void {
+    this.nameButton?.setLabel(`Nome: ${this.playerName}  ✎`);
+  }
+
+  private editName(): void {
+    const next = window.prompt("Seu nome na arena:", this.playerName);
+    if (next === null) return;
+    this.playerName = next.trim().slice(0, 16) || "Você";
+    try {
+      localStorage.setItem(NAME_KEY, this.playerName);
+    } catch {
+      // ignore storage failures (private mode etc.)
+    }
+    this.refreshName();
   }
 
   private refreshBest(): void {
     for (const s of this.starImages) s.destroy();
     this.starImages = [];
 
-    const best = LocalProgress.getBest(this.selected);
+    const level = ageToLevel(this.age);
+    const best = LocalProgress.getBest(level);
     if (!best || best.length <= 0) {
       this.bestText?.setText("Ainda sem recorde — bora crescer!");
       return;
     }
     this.bestText?.setText(`Maior cobrinha: ${best.length}`);
 
-    const gap = 44;
+    const gap = 40;
     const startX = CX - gap;
     for (let i = 0; i < 3; i++) {
       const star = this.add
-        .image(startX + i * gap, 474, TEXTURE.star)
-        .setDisplaySize(34, 34)
+        .image(startX + i * gap, 424, TEXTURE.star)
+        .setDisplaySize(30, 30)
         .setAlpha(i < best.stars ? 1 : 0.25);
       this.starImages.push(star);
     }
   }
 
-  private start(): void {
-    const collision: CollisionConfig = {
-      wallMode: this.wallMode,
-      selfCollision: this.selfCollision,
-      neckGraceSegments: NECK_GRACE_SEGMENTS,
+  private start(online: boolean): void {
+    const collision: CollisionConfig = DEFAULT_COLLISION;
+    const data: GameStartData = {
+      level: ageToLevel(this.age),
+      collision,
+      online,
+      name: this.playerName,
     };
-    const data: GameStartData = { level: this.selected, collision };
     this.scene.start(SCENE_KEYS.Game, data);
   }
 }

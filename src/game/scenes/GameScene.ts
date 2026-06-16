@@ -1,22 +1,25 @@
 /**
- * GameScene — the playable run (slither). Per §7 it's a dumb renderer: talks only
- * to a Transport, sends input as commands, draws interpolated snapshots. The
- * camera follows the snake over a big world (no zoom, so screen-pinned HUD stays
- * clickable); the HUD reflows to the actual screen size (RESIZE, any orientation).
+ * GameScene — the playable arena (multiplayer slither). Per §7 it's a dumb
+ * renderer: it talks only to a Transport, sends steer input, and draws
+ * interpolated ClientSnapshots. Offline it uses LocalTransport (arena + bots run
+ * in-process); online it uses SocketTransport (the PartyKit server is
+ * authoritative). The camera follows the local snake over a big world; the HUD +
+ * leaderboard are screen-pinned and reflow on RESIZE (any orientation).
  */
 import Phaser from "phaser";
-import type { CollisionConfig, WorldState } from "../../core/WorldState";
+import type { CollisionConfig, LevelId, SimConfig } from "../../core/WorldState";
 import { accuracyOf, computeStars } from "../../core/rules/scoring";
 import { LocalTransport } from "../../net/LocalTransport";
-import type { Transport } from "../../net/Transport";
+import { SocketTransport } from "../../net/SocketTransport";
+import type { SessionInfo, Transport } from "../../net/Transport";
+import type { ClientSnapshot } from "../../net/protocol";
 import {
   DEFAULT_COLLISION,
   DEPTH,
   HUD_HEIGHT,
   PALETTE,
+  SNAKE_PALETTE,
   TEXTURE,
-  WORLD_HEIGHT,
-  WORLD_WIDTH,
   css,
   makeSimConfig,
 } from "../constants";
@@ -25,35 +28,41 @@ import { createButton, type Button } from "../ui/ButtonFactory";
 import { detectLayout } from "../systems/ResponsiveLayoutSystem";
 import { InputSystem } from "../systems/InputSystem";
 import { LocalProgress } from "../systems/LocalProgress";
-import { SnakeView } from "../entities/SnakeView";
+import { SnakesView } from "../entities/SnakeView";
 import { FoodLayer } from "../entities/FoodLayer";
 import { AnswerBubbleView } from "../entities/AnswerBubbleView";
 import { FloatingTextPool } from "../entities/FloatingText";
 import { ParticleBurst } from "../entities/ParticleBurst";
-import { clamp, interpPoint } from "../util";
+import { clamp } from "../util";
 import { SCENE_KEYS, type GameOverData, type GameStartData } from "../types";
-import type { LevelId } from "../../core/WorldState";
 
 type PauseReason = "user" | "blur";
 
 export class GameScene extends Phaser.Scene {
   private level: LevelId = "comecando";
   private collision: CollisionConfig = DEFAULT_COLLISION;
+  private online = false;
+  private playerName = "Você";
 
   private transport!: Transport;
   private inputSystem!: InputSystem;
+  private selfId = "";
 
-  private snake!: SnakeView;
+  private snakes!: SnakesView;
   private food!: FoodLayer;
+  private deathFood!: FoodLayer;
   private answers: AnswerBubbleView[] = [];
   private floating!: FloatingTextPool;
   private particles!: ParticleBurst;
   private touchRing!: Phaser.GameObjects.Image;
+  private statusText!: Phaser.GameObjects.Text;
+  private ready = false;
 
   private hudBand!: Phaser.GameObjects.Rectangle;
   private lengthText!: Phaser.GameObjects.Text;
   private scoreText!: Phaser.GameObjects.Text;
   private streakText!: Phaser.GameObjects.Text;
+  private leaderboardText!: Phaser.GameObjects.Text;
   private questionText!: Phaser.GameObjects.Text;
   private timerTrack!: Phaser.GameObjects.Rectangle;
   private timerFill!: Phaser.GameObjects.Rectangle;
@@ -65,10 +74,12 @@ export class GameScene extends Phaser.Scene {
   private btnEnd!: Button;
   private btnHome!: Button;
 
-  private prev: WorldState | null = null;
-  private curr: WorldState | null = null;
+  private prev: ClientSnapshot | null = null;
+  private curr: ClientSnapshot | null = null;
   private interpMs = 0;
-  private stepMs = 1000 / 30;
+  private stepMs = 1000 / 20;
+  private selfHeadX = 0;
+  private selfHeadY = 0;
 
   private finished = false;
   private lastMultiplier = 1;
@@ -88,7 +99,10 @@ export class GameScene extends Phaser.Scene {
   create(data: GameStartData): void {
     this.level = data?.level ?? "comecando";
     this.collision = data?.collision ?? DEFAULT_COLLISION;
+    this.online = data?.online ?? false;
+    this.playerName = data?.name ?? "Você";
     this.finished = false;
+    this.ready = false;
     this.lastMultiplier = 1;
     this.prev = null;
     this.curr = null;
@@ -97,26 +111,19 @@ export class GameScene extends Phaser.Scene {
 
     const layout = detectLayout();
     this.isPhone = layout.device === "phone";
-    const config = makeSimConfig(this.collision, layout.bubbleRadius);
-    this.stepMs = 1000 / config.simTickHz;
 
-    this.buildWorldBackground();
+    this.cameras.main.setBackgroundColor(css(PALETTE.bgTop));
 
-    const cam = this.cameras.main;
-    cam.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
-    cam.setBackgroundColor(css(PALETTE.bgTop));
-    cam.centerOn(WORLD_WIDTH / 2, WORLD_HEIGHT / 2);
-
-    this.snake = new SnakeView(this, config.snakeRadius);
-    this.food = new FoodLayer(this, config.foodRadius * 2.4);
-    this.answers = Array.from({ length: config.answerCount }, () => new AnswerBubbleView(this));
-    this.floating = new FloatingTextPool(this);
-    this.particles = new ParticleBurst(this, this.isPhone);
-    this.touchRing = this.add
-      .image(0, 0, TEXTURE.touchRing)
-      .setDepth(DEPTH.touchRing)
+    this.statusText = addText(
+      this,
+      this.scale.width / 2,
+      this.scale.height / 2,
+      this.online ? "Conectando à arena…" : "Carregando…",
+      28,
+      PALETTE.textDark,
+    )
       .setScrollFactor(0)
-      .setVisible(false);
+      .setDepth(DEPTH.overlay);
 
     this.buildHud();
     this.buildPausePanel();
@@ -128,57 +135,119 @@ export class GameScene extends Phaser.Scene {
     window.addEventListener("blur", this.onWindowBlur);
     this.scale.on(Phaser.Scale.Events.RESIZE, this.relayout, this);
 
-    const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) | 0;
-    this.transport = new LocalTransport(config, this.level, seed);
+    this.transport = this.createTransport(layout.bubbleRadius);
+    this.transport.onReady((info) => this.initWorld(info));
     this.transport.onSnapshot((snap) => this.handleSnapshot(snap));
-    this.transport.start();
+    this.transport.start(this.playerName);
 
     this.relayout();
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.cleanup, this);
   }
 
+  private createTransport(bubbleRadius: number): Transport {
+    if (this.online) {
+      // Default to the SAME origin as the page: in dev, Vite proxies /parties to
+      // the arena server on :1999, so only port 5173 must be open on the LAN.
+      // Override with VITE_PARTYKIT_HOST for a deployed server.
+      const host = import.meta.env.VITE_PARTYKIT_HOST || location.host;
+      return new SocketTransport(host);
+    }
+    const config = makeSimConfig(this.collision, bubbleRadius);
+    const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) | 0;
+    return new LocalTransport(config, this.level, seed);
+  }
+
+  /** Build the world + entity layers once the session config is known. */
+  private initWorld(info: SessionInfo): void {
+    this.level = info.level;
+    this.selfId = info.selfId;
+    this.stepMs = 1000 / info.config.simTickHz;
+    this.selfHeadX = info.config.worldWidth / 2;
+    this.selfHeadY = info.config.worldHeight / 2;
+
+    this.buildWorldBackground(info.config);
+
+    const cam = this.cameras.main;
+    cam.setBounds(0, 0, info.config.worldWidth, info.config.worldHeight);
+    cam.centerOn(this.selfHeadX, this.selfHeadY);
+
+    this.snakes = new SnakesView(this, info.config.snakeRadius, info.config.segmentSpacing);
+    this.food = new FoodLayer(this, { palette: PALETTE.food, sizeScale: 2.4, depth: DEPTH.food });
+    this.deathFood = new FoodLayer(this, {
+      palette: SNAKE_PALETTE,
+      sizeScale: 2.6,
+      depth: DEPTH.deathFood,
+    });
+    this.answers = Array.from(
+      { length: info.config.answerCount },
+      () => new AnswerBubbleView(this),
+    );
+    this.floating = new FloatingTextPool(this);
+    this.particles = new ParticleBurst(this, this.isPhone);
+    this.touchRing = this.add
+      .image(0, 0, TEXTURE.touchRing)
+      .setDepth(DEPTH.touchRing)
+      .setScrollFactor(0)
+      .setVisible(false);
+
+    this.statusText.setVisible(false);
+    this.ready = true;
+  }
+
   // ── per-frame ──────────────────────────────────────────────────────────────
   override update(_time: number, delta: number): void {
-    if (!this.curr || !this.prev) return;
+    if (!this.ready || !this.curr) return;
 
     const paused = this.isPaused();
     if (!paused && !this.finished) {
-      const steer = this.inputSystem.update(this.curr.headX, this.curr.headY);
-      if (steer) this.transport.sendCommand(steer);
+      const steer = this.inputSystem.update(this.selfHeadX, this.selfHeadY);
+      if (steer) this.transport.sendSteer(steer.angle);
       this.transport.update(delta);
       this.interpMs += delta;
     }
 
     const alpha = clamp(this.interpMs / this.stepMs, 0, 1);
+    this.updateSelfHead(alpha);
 
-    const fallback = { x: this.curr.headX, y: this.curr.headY };
-    const ph = this.prev.segments[0] ?? this.curr.segments[0] ?? fallback;
-    const head = interpPoint(ph, this.curr.segments[0] ?? fallback, alpha);
     const cam = this.cameras.main;
-    cam.centerOn(head.x, head.y);
-
+    cam.centerOn(this.selfHeadX, this.selfHeadY);
     const view = cam.worldView;
-    this.food.render(this.curr.orbs, view);
-    this.snake.render(this.prev, this.curr, alpha, view);
+
+    this.food.render(this.curr.food, view);
+    this.deathFood.render(this.curr.deathFood, view);
+    this.snakes.render(alpha, view);
     for (let i = 0; i < this.answers.length; i++) this.answers[i].update(this.curr.answers[i]);
 
     this.updateHud();
     this.updateTouchRing(paused);
   }
 
+  /** Interpolate the local head between the last two snapshots (camera + input). */
+  private updateSelfHead(alpha: number): void {
+    if (!this.curr) return;
+    const cur = this.curr.snakes.find((s) => s.id === this.selfId);
+    if (!cur) return; // dead/removed: keep last known head
+    const prevSelf = this.prev?.snakes.find((s) => s.id === this.selfId) ?? cur;
+    this.selfHeadX = prevSelf.x + (cur.x - prevSelf.x) * alpha;
+    this.selfHeadY = prevSelf.y + (cur.y - prevSelf.y) * alpha;
+  }
+
   // ── snapshots + events ───────────────────────────────────────────────────────
-  private handleSnapshot(snap: WorldState): void {
+  private handleSnapshot(snap: ClientSnapshot): void {
     this.prev = this.curr ?? snap;
     this.curr = snap;
     this.interpMs = 0;
 
+    if (this.ready) this.snakes.sync(snap.snakes, snap.selfId);
+
     if (import.meta.env.DEV) {
-      (window as unknown as { __world?: WorldState }).__world = snap;
+      (window as unknown as { __snap?: ClientSnapshot }).__snap = snap;
     }
 
     for (const event of snap.events) {
       switch (event.type) {
         case "correct": {
+          if (event.id !== this.selfId) break;
           const size = 32 + (event.multiplier - 1) * 6;
           this.floating.spawn(event.x, event.y - 14, `+${event.gained}`, PALETTE.primaryDark, size);
           this.floating.spawn(
@@ -189,7 +258,7 @@ export class GameScene extends Phaser.Scene {
             26,
           );
           this.particles.burst(event.x, event.y, PALETTE.sparkle);
-          this.snake.pulse();
+          this.snakes.pulse(event.id);
           if (event.multiplier > this.lastMultiplier) {
             const msg = event.streak >= 10 ? "Super sequência!" : `Sequência x${event.multiplier}!`;
             this.floating.spawn(event.x, event.y - 92, msg, PALETTE.warn, 28);
@@ -198,6 +267,7 @@ export class GameScene extends Phaser.Scene {
           break;
         }
         case "wrong": {
+          if (event.id !== this.selfId) break;
           this.floating.spawn(event.x, event.y - 14, "Quase!", PALETTE.warn, 30);
           this.floating.spawn(
             event.x,
@@ -209,61 +279,73 @@ export class GameScene extends Phaser.Scene {
           this.lastMultiplier = 1;
           break;
         }
+        case "kill": {
+          if (event.killerId === this.selfId) {
+            this.floating.spawn(event.x, event.y - 20, "Comeu!", PALETTE.warn, 30);
+          }
+          this.particles.burst(event.x, event.y, PALETTE.danger);
+          break;
+        }
         case "challengeStart":
           this.flashQuestion();
           break;
         case "dead":
-          this.finish(snap);
+          if (event.id === this.selfId) this.finish(snap);
           break;
         default:
           break;
       }
     }
+
+    if (snap.me && !snap.me.alive && !this.finished) this.finish(snap);
   }
 
-  private finish(snap: WorldState): void {
-    if (this.finished) return;
+  private finish(snap: ClientSnapshot): void {
+    if (this.finished || !snap.me) return;
     this.finished = true;
     this.transport.setPaused(true);
 
-    const stars = computeStars(snap.correct, snap.attempts);
-    const accuracy = accuracyOf(snap.correct, snap.attempts);
-    const length = snap.segmentCount;
+    const me = snap.me;
+    const stars = computeStars(me.correct, me.attempts);
+    const accuracy = accuracyOf(me.correct, me.attempts);
     const { isNewRecord } = LocalProgress.saveResult(this.level, {
-      length,
-      score: snap.score,
+      length: me.length,
+      score: me.score,
       stars,
-      bestStreak: snap.bestStreak,
+      bestStreak: me.bestStreak,
       accuracy,
     });
 
     const data: GameOverData = {
       level: this.level,
       collision: this.collision,
-      score: snap.score,
-      length,
-      correct: snap.correct,
-      attempts: snap.attempts,
-      bestStreak: snap.bestStreak,
+      online: this.online,
+      name: this.playerName,
+      score: me.score,
+      length: me.length,
+      correct: me.correct,
+      attempts: me.attempts,
+      bestStreak: me.bestStreak,
+      kills: me.kills,
       stars,
       accuracy,
       isNewRecord,
-      reason: snap.deathReason,
+      reason: me.deathReason,
     };
-    this.time.delayedCall(550, () => this.scene.start(SCENE_KEYS.GameOver, data));
+    this.time.delayedCall(650, () => this.scene.start(SCENE_KEYS.GameOver, data));
   }
 
   // ── background ───────────────────────────────────────────────────────────────
-  private buildWorldBackground(): void {
+  private buildWorldBackground(config: SimConfig): void {
     this.add
-      .tileSprite(0, 0, WORLD_WIDTH, WORLD_HEIGHT, TEXTURE.gridTile)
+      .tileSprite(0, 0, config.worldWidth, config.worldHeight, TEXTURE.gridTile)
       .setOrigin(0, 0)
       .setDepth(DEPTH.bg);
 
-    const deadly = this.collision.wallMode === "deadly";
+    const deadly = config.collision.wallMode === "deadly";
     const border = this.add.graphics().setDepth(DEPTH.worldBorder);
     border.lineStyle(16, deadly ? PALETTE.danger : PALETTE.grid, deadly ? 0.9 : 0.7);
-    border.strokeRoundedRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT, 40);
+    border.strokeRoundedRect(0, 0, config.worldWidth, config.worldHeight, 40);
   }
 
   // ── HUD ──────────────────────────────────────────────────────────────────────
@@ -284,6 +366,11 @@ export class GameScene extends Phaser.Scene {
       .setDepth(DEPTH.hud);
     this.streakText = addText(this, 18, 98, "", 20, PALETTE.primaryDark)
       .setOrigin(0, 0.5)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.hud);
+
+    this.leaderboardText = addText(this, 0, 70, "", 18, PALETTE.textDark)
+      .setOrigin(1, 0)
       .setScrollFactor(0)
       .setDepth(DEPTH.hud);
 
@@ -315,32 +402,48 @@ export class GameScene extends Phaser.Scene {
   private updateHud(): void {
     if (!this.curr) return;
     const w = this.curr;
-    this.lengthText.setText(`Comprimento: ${w.segmentCount}`);
+    const me = w.me;
+    const len = me?.length ?? 0;
+    // On phones keep the length label short so it can't reach the centered question.
+    this.lengthText.setText(this.isPhone ? `🐍 ${len}` : `Comprimento: ${len}`);
 
     if (this.isPhone) {
       this.scoreText.setVisible(false);
       this.streakText.setText("");
     } else {
       this.scoreText.setVisible(true);
-      this.scoreText.setText(`Pontos: ${w.score}`);
+      this.scoreText.setText(`Pontos: ${me?.score ?? 0}  ·  Comeu: ${me?.kills ?? 0}`);
+      const mult = me?.multiplier ?? 1;
+      const streak = me?.streak ?? 0;
       this.streakText.setText(
-        w.multiplier > 1
-          ? w.streak >= 10
-            ? "Super sequência! x4"
-            : `Sequência x${w.multiplier}`
-          : "",
+        mult > 1 ? (streak >= 10 ? "Super sequência! x4" : `Sequência x${mult}`) : "",
       );
     }
 
-    const active = w.challengePhase === "active" && w.challenge !== null;
+    this.leaderboardText.setText(this.formatLeaderboard(w));
+
+    const active = w.challenge.phase === "active" && w.challenge.text !== null;
     this.questionText.setVisible(active);
     this.timerTrack.setVisible(active);
     this.timerFill.setVisible(active);
-    if (active && w.challenge) {
+    if (active && w.challenge.text) {
       this.questionText.setText(w.challenge.text);
-      const ratio = clamp(w.challengeTimer / w.config.challengeTimeoutSeconds, 0, 1);
+      const ratio = clamp(w.challenge.timer / w.challenge.timeout, 0, 1);
       this.timerFill.width = 260 * ratio;
     }
+  }
+
+  private formatLeaderboard(w: ClientSnapshot): string {
+    // Server already returns top snakes + every human; show them by true rank,
+    // capping bot rows on phones so the column stays short.
+    const rows = this.isPhone
+      ? w.leaderboard.filter((r) => !r.isBot || r.rank <= 3)
+      : w.leaderboard;
+    const lines = rows.map((r) => {
+      const tag = r.isSelf ? "▸" : `${r.rank}.`;
+      return `${tag} ${r.name} — ${r.length}`;
+    });
+    return lines.length ? `🏆 Ranking\n${lines.join("\n")}` : "";
   }
 
   private flashQuestion(): void {
@@ -397,7 +500,11 @@ export class GameScene extends Phaser.Scene {
     const h = this.scale.height;
 
     this.hudBand.setSize(w, HUD_HEIGHT);
-    this.questionText.setPosition(w / 2, 40);
+    this.statusText.setPosition(w / 2, h / 2);
+    this.leaderboardText.setPosition(w - 16, 64);
+    // On phones the challenge banner sits a touch lower + smaller so it clears the
+    // short length label on the left and the ranking on the right.
+    this.questionText.setPosition(w / 2, this.isPhone ? 48 : 40).setFontSize(this.isPhone ? 24 : 32);
     this.timerTrack.setPosition(w / 2, 78);
     this.timerFill.setPosition(w / 2 - 130, 78);
     this.pauseButton.setPosition(w - 44, 44);
@@ -455,8 +562,9 @@ export class GameScene extends Phaser.Scene {
     window.removeEventListener("blur", this.onWindowBlur);
     this.scale.off(Phaser.Scale.Events.RESIZE, this.relayout, this);
     this.transport?.stop();
-    this.snake?.destroy();
+    this.snakes?.destroy();
     this.food?.destroy();
+    this.deathFood?.destroy();
     for (const a of this.answers) a.destroy();
     this.floating?.destroy();
     this.particles?.destroy();

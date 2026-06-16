@@ -1,100 +1,117 @@
 /**
  * core.test.ts — proves the properties the §7 architecture depends on for the
- * slither redesign: determinism, the §4 math rules, scoring, food growth, the
- * math-challenge boost, and the configurable collisions.
+ * multiplayer arena: determinism (incl. bots), the §4 math rules, scoring, food
+ * growth, the SHARED math challenge with per-snake answer orbs, snake-vs-snake
+ * collisions + death-to-food, and the configurable wall/self collisions.
  */
 
 import { describe, expect, it } from "vitest";
 
 import { Rng } from "./rng";
-import { createWorld, quitRun, Simulation, stepWorld } from "./Simulation";
-import type { Command } from "./commands";
-import type { LevelId, SimConfig, WorldState } from "./WorldState";
+import {
+  Arena,
+  addHuman,
+  createArena,
+  createSnake,
+  quitSnake,
+  stepArena,
+} from "./Simulation";
+import type { SteerInputs } from "./commands";
+import type { ArenaState, LevelId, SimConfig } from "./WorldState";
 import { generateAnswerValues, generateChallenge } from "./rules/MathChallenge";
 import { computeStars, streakMultiplier } from "./rules/scoring";
-import { isSelfHit } from "./rules/collision";
+import { isSelfHit, resolveSnakeCollisions } from "./rules/collision";
 
-const BASE: SimConfig = {
-  worldWidth: 1200,
-  worldHeight: 1200,
-  simTickHz: 30,
-  snakeRadius: 12,
-  startSegments: 8,
-  minSegments: 5,
-  segmentSpacing: 12,
-  turnRate: 8,
-  speeds: {
-    comecando: { base: 110, max: 135 },
-    praticando: { base: 125, max: 155 },
-    desafio: { base: 140, max: 175 },
-  },
-  speedIncreaseEvery: 3,
-  speedIncreaseAmount: 4,
-  collision: { wallMode: "deadly", selfCollision: false, neckGraceSegments: 8 },
-  foodTarget: 40,
-  foodRadius: 9,
-  foodGrowth: 1,
-  foodScore: 1,
-  foodMinFromHead: 60,
-  challengeIntervalSeconds: 12,
-  challengeFirstDelaySeconds: 2,
-  challengeTimeoutSeconds: 9,
-  answerCount: 4,
-  answerRadius: 44,
-  answerSpawnRadius: 180,
-  answerMinSeparation: 118,
-  correctBoostSegments: 6,
-  correctBaseScore: 10,
-  wrongShrinkSegments: 1,
-};
+function makeConfig(over: Partial<SimConfig> = {}): SimConfig {
+  return {
+    worldWidth: 1600,
+    worldHeight: 1600,
+    simTickHz: 30,
+    snakeRadius: 12,
+    startSegments: 8,
+    minSegments: 5,
+    segmentSpacing: 12,
+    turnRate: 8,
+    speeds: {
+      comecando: { base: 110, max: 135 },
+      praticando: { base: 125, max: 155 },
+      desafio: { base: 140, max: 175 },
+    },
+    speedIncreaseEvery: 3,
+    speedIncreaseAmount: 4,
+    collision: { wallMode: "deadly", selfCollision: false, neckGraceSegments: 8 },
+    foodTarget: 40,
+    foodRadius: 9,
+    foodGrowth: 1,
+    foodScore: 1,
+    foodMinFromHead: 60,
+    challengeIntervalSeconds: 12,
+    challengeFirstDelaySeconds: 2,
+    challengeTimeoutSeconds: 9,
+    answerCount: 4,
+    answerRadius: 44,
+    answerSpawnRadius: 180,
+    answerMinSeparation: 118,
+    correctBoostSegments: 6,
+    correctBaseScore: 10,
+    wrongShrinkSegments: 1,
+    botTarget: 0,
+    maxSnakes: 24,
+    aoiRadius: 1500,
+    deathFoodSpacing: 26,
+    deathFoodGrowth: 2,
+    deathFoodScore: 3,
+    respawnAfterDeath: true,
+    ...over,
+  };
+}
 
-const SOFT: SimConfig = {
-  ...BASE,
-  collision: { wallMode: "soft", selfCollision: false, neckGraceSegments: 8 },
-};
-
-const DT = 1 / BASE.simTickHz;
+const SOLO = makeConfig({ collision: { wallMode: "soft", selfCollision: false, neckGraceSegments: 8 } });
+const DT = 1 / SOLO.simTickHz;
 const LEVELS: LevelId[] = ["comecando", "praticando", "desafio"];
 
-function scripted(i: number): Command[] {
-  return [{ type: "steer", angle: Math.sin(i * 0.13) * Math.PI }];
+function run(arena: ArenaState, steps: number, steers: SteerInputs = {}): void {
+  for (let i = 0; i < steps; i++) stepArena(arena, DT, steers);
 }
 
-function run(world: WorldState, steps: number, cmd: (i: number) => Command[] = scripted): void {
-  for (let i = 0; i < steps; i++) stepWorld(world, DT, cmd(i));
-}
-
-function runUntil(world: WorldState, pred: (w: WorldState) => boolean, max = 3000): boolean {
+function runUntil(arena: ArenaState, pred: (a: ArenaState) => boolean, max = 3000): boolean {
   for (let i = 0; i < max; i++) {
-    stepWorld(world, DT, []);
-    if (pred(world)) return true;
-    if (world.phase !== "playing") return false;
+    stepArena(arena, DT, {});
+    if (pred(arena)) return true;
   }
   return false;
 }
 
 describe("determinism (A2)", () => {
-  it("same seed + same commands ⇒ identical WorldState", () => {
-    const a = createWorld(SOFT, "praticando", 12345);
-    const b = createWorld(SOFT, "praticando", 12345);
+  it("same seed + same commands ⇒ identical arena (with bots)", () => {
+    const cfg = makeConfig({ botTarget: 6 });
+    const a = createArena(cfg, "praticando", 12345);
+    const b = createArena(cfg, "praticando", 12345);
     run(a, 300);
     run(b, 300);
     expect(JSON.stringify(a)).toBe(JSON.stringify(b));
   });
 
-  it("Simulation snapshots match across two instances", () => {
-    const a = new Simulation(SOFT, "desafio", 999);
-    const b = new Simulation(SOFT, "desafio", 999);
+  it("Arena snapshots match across two instances", () => {
+    const cfg = makeConfig({ botTarget: 4 });
+    const a = new Arena(cfg, "desafio", 999);
+    const b = new Arena(cfg, "desafio", 999);
+    a.addHuman("p1", "A");
+    b.addHuman("p1", "A");
     for (let i = 0; i < 250; i++) {
-      a.step(DT, scripted(i));
-      b.step(DT, scripted(i));
+      const angle = Math.sin(i * 0.13) * Math.PI;
+      a.setSteer("p1", angle);
+      b.setSteer("p1", angle);
+      a.step(DT);
+      b.step(DT);
     }
     expect(JSON.stringify(a.snapshot())).toBe(JSON.stringify(b.snapshot()));
   });
 
   it("different seeds diverge", () => {
-    const a = createWorld(SOFT, "comecando", 1);
-    const b = createWorld(SOFT, "comecando", 2);
+    const cfg = makeConfig({ botTarget: 4 });
+    const a = createArena(cfg, "comecando", 1);
+    const b = createArena(cfg, "comecando", 2);
     run(a, 150);
     run(b, 150);
     expect(JSON.stringify(a)).not.toBe(JSON.stringify(b));
@@ -127,9 +144,9 @@ describe("math rules (§4)", () => {
     for (const level of LEVELS) {
       for (let i = 0; i < 1000; i++) {
         const c = generateChallenge(level, rng);
-        const values = generateAnswerValues(c, BASE.answerCount, rng);
-        expect(values).toHaveLength(BASE.answerCount);
-        expect(new Set(values).size).toBe(BASE.answerCount);
+        const values = generateAnswerValues(c, SOLO.answerCount, rng);
+        expect(values).toHaveLength(SOLO.answerCount);
+        expect(new Set(values).size).toBe(SOLO.answerCount);
         expect(values.every((v) => v >= 0)).toBe(true);
         expect(values.filter((v) => v === c.answer)).toHaveLength(1);
       }
@@ -157,111 +174,214 @@ describe("scoring (§13)", () => {
 
 describe("food (steady growth)", () => {
   it("starts with a full food field", () => {
-    const w = createWorld(SOFT, "comecando", 7);
-    expect(w.orbs).toHaveLength(SOFT.foodTarget);
+    const arena = createArena(SOLO, "comecando", 7);
+    expect(arena.food).toHaveLength(SOLO.foodTarget);
   });
 
   it("eating food grows the snake and refills the field", () => {
-    const w = createWorld(SOFT, "comecando", 7);
-    const target = w.orbs[0];
-    w.headX = target.x;
-    w.headY = target.y;
-    w.targetHeading = w.heading;
-    stepWorld(w, DT, []);
-    expect(w.segmentCount).toBe(SOFT.startSegments + SOFT.foodGrowth);
-    expect(w.score).toBe(SOFT.foodScore);
-    expect(w.orbs).toHaveLength(SOFT.foodTarget); // refilled
+    const arena = createArena(SOLO, "comecando", 7);
+    const snake = addHuman(arena, "p1", "Eu");
+    snake.speed = 0; // freeze so we control the eat
+    const target = arena.food[0];
+    snake.headX = target.x;
+    snake.headY = target.y;
+    snake.targetHeading = snake.heading;
+    const before = snake.segmentCount;
+    stepArena(arena, DT, {});
+    expect(snake.segmentCount).toBe(before + SOLO.foodGrowth);
+    expect(snake.score).toBe(SOLO.foodScore);
+    expect(arena.food).toHaveLength(SOLO.foodTarget); // refilled
   });
 });
 
-describe("math challenge boost", () => {
-  it("a challenge appears with answer orbs near the snake", () => {
-    const w = createWorld(SOFT, "praticando", 3);
-    const ok = runUntil(w, (s) => s.challengePhase === "active");
+describe("shared math challenge", () => {
+  it("one global question; every alive snake gets its own answer ring", () => {
+    const arena = createArena(makeConfig({ botTarget: 3 }), "praticando", 3);
+    addHuman(arena, "p1", "Eu");
+    const ok = runUntil(arena, (a) => a.challengePhase === "active");
     expect(ok).toBe(true);
-    expect(w.answers).toHaveLength(SOFT.answerCount);
-    expect(w.challenge).not.toBeNull();
-    for (const a of w.answers) {
-      const d = Math.hypot(a.x - w.headX, a.y - w.headY);
-      expect(d).toBeLessThanOrEqual(SOFT.answerSpawnRadius + 1);
+    expect(arena.challenge).not.toBeNull();
+    for (const s of arena.snakes) {
+      if (!s.alive) continue;
+      expect(s.answers).toHaveLength(SOLO.answerCount);
+      // exactly one correct, matching the single shared question
+      expect(s.answers.filter((a) => a.isCorrect)).toHaveLength(1);
+      for (const a of s.answers) {
+        const d = Math.hypot(a.x - s.headX, a.y - s.headY);
+        expect(d).toBeLessThanOrEqual(SOLO.answerSpawnRadius + 1);
+      }
     }
   });
 
-  it("correct answer gives a big boost; wrong is gentle", () => {
-    const wc = createWorld(SOFT, "praticando", 3);
-    runUntil(wc, (s) => s.challengePhase === "active");
-    wc.orbs = []; // isolate from food
-    const correct = wc.answers.find((a) => a.isCorrect)!;
-    const before = wc.segmentCount;
-    wc.headX = correct.x;
-    wc.headY = correct.y;
-    stepWorld(wc, DT, []);
-    expect(wc.segmentCount).toBe(before + SOFT.correctBoostSegments);
-    expect(wc.correct).toBe(1);
-    expect(wc.score).toBe(SOFT.correctBaseScore);
-    expect(wc.challengePhase).toBe("idle");
+  it("correct answer boosts only the snake that ate it; wrong is gentle", () => {
+    const arena = createArena(SOLO, "praticando", 3);
+    const snake = addHuman(arena, "p1", "Eu");
+    runUntil(arena, (a) => a.challengePhase === "active");
+    arena.food = []; // isolate from food
+    snake.speed = 0;
+    const correct = snake.answers.find((a) => a.isCorrect)!;
+    const before = snake.segmentCount;
+    snake.headX = correct.x;
+    snake.headY = correct.y;
+    stepArena(arena, DT, {});
+    expect(snake.segmentCount).toBe(before + SOLO.correctBoostSegments);
+    expect(snake.correct).toBe(1);
+    expect(snake.score).toBe(SOLO.correctBaseScore);
+    expect(snake.answered).toBe(true);
 
-    const ww = createWorld(SOFT, "praticando", 4);
-    runUntil(ww, (s) => s.challengePhase === "active");
-    ww.orbs = [];
-    const wrong = ww.answers.find((a) => !a.isCorrect)!;
-    ww.headX = wrong.x;
-    ww.headY = wrong.y;
-    stepWorld(ww, DT, []);
-    expect(ww.attempts).toBe(1);
-    expect(ww.correct).toBe(0);
-    expect(ww.streak).toBe(0);
-    expect(ww.segmentCount).toBe(SOFT.startSegments - SOFT.wrongShrinkSegments);
+    const arena2 = createArena(SOLO, "praticando", 4);
+    const s2 = addHuman(arena2, "p1", "Eu");
+    runUntil(arena2, (a) => a.challengePhase === "active");
+    arena2.food = [];
+    s2.speed = 0;
+    const wrong = s2.answers.find((a) => !a.isCorrect)!;
+    s2.headX = wrong.x;
+    s2.headY = wrong.y;
+    stepArena(arena2, DT, {});
+    expect(s2.attempts).toBe(1);
+    expect(s2.correct).toBe(0);
+    expect(s2.streak).toBe(0);
+    expect(s2.segmentCount).toBe(SOLO.startSegments - SOLO.wrongShrinkSegments);
+  });
+});
+
+describe("snake-vs-snake collisions", () => {
+  it("a SMALLER snake ramming a bigger one's body dies (bigger is the killer)", () => {
+    const arena = createArena(SOLO, "comecando", 8);
+    const rng = new Rng(arena.rngState);
+    const a = createSnake(arena, { id: "a", name: "A", isBot: false }, rng);
+    const b = createSnake(arena, { id: "b", name: "B", isBot: false }, rng);
+    a.segmentCount = 10; // small
+    b.segmentCount = 30; // big
+    arena.snakes.push(a, b);
+    // Small A's head touches big B's mid-body.
+    const seg = b.segments[5];
+    a.headX = seg.x;
+    a.headY = seg.y;
+    const kills = resolveSnakeCollisions(arena);
+    expect(kills).toHaveLength(1);
+    expect(kills[0].victim.id).toBe("a"); // the smaller one dies
+    expect(kills[0].killer?.id).toBe("b");
+  });
+
+  it("a BIGGER snake hitting a smaller one's body eats it (smaller dies)", () => {
+    const arena = createArena(SOLO, "comecando", 8);
+    const rng = new Rng(arena.rngState);
+    const a = createSnake(arena, { id: "a", name: "A", isBot: false }, rng);
+    const b = createSnake(arena, { id: "b", name: "B", isBot: false }, rng);
+    a.segmentCount = 30; // big
+    b.segmentCount = 10; // small
+    arena.snakes.push(a, b);
+    // Big A's head touches small B's mid-body.
+    const seg = b.segments[5];
+    a.headX = seg.x;
+    a.headY = seg.y;
+    const kills = resolveSnakeCollisions(arena);
+    expect(kills).toHaveLength(1);
+    expect(kills[0].victim.id).toBe("b"); // the smaller one dies
+    expect(kills[0].killer?.id).toBe("a");
+  });
+
+  it("head → head: the longer snake survives, the shorter dies", () => {
+    const arena = createArena(SOLO, "comecando", 8);
+    const rng = new Rng(arena.rngState);
+    const a = createSnake(arena, { id: "a", name: "A", isBot: false }, rng);
+    const b = createSnake(arena, { id: "b", name: "B", isBot: false }, rng);
+    a.segmentCount = 30;
+    b.segmentCount = 10;
+    b.headX = a.headX;
+    b.headY = a.headY;
+    arena.snakes.push(a, b);
+    const kills = resolveSnakeCollisions(arena);
+    expect(kills).toHaveLength(1);
+    expect(kills[0].victim.id).toBe("b");
+    expect(kills[0].killer?.id).toBe("a");
+  });
+
+  it("head → head tie: both die", () => {
+    const arena = createArena(SOLO, "comecando", 8);
+    const rng = new Rng(arena.rngState);
+    const a = createSnake(arena, { id: "a", name: "A", isBot: false }, rng);
+    const b = createSnake(arena, { id: "b", name: "B", isBot: false }, rng);
+    b.headX = a.headX;
+    b.headY = a.headY;
+    arena.snakes.push(a, b);
+    const kills = resolveSnakeCollisions(arena);
+    expect(kills).toHaveLength(2);
+    expect(kills.every((k) => k.killer === null)).toBe(true);
+  });
+
+  it("a dead snake scatters into death-food", () => {
+    const arena = createArena(makeConfig(), "comecando", 8); // deadly walls, no bots
+    const snake = addHuman(arena, "p1", "Eu");
+    // Drive straight into the right wall.
+    for (let i = 0; i < 3000 && snake.alive; i++) stepArena(arena, DT, { p1: 0 });
+    expect(snake.alive).toBe(false);
+    expect(snake.deathReason).toBe("wall");
+    expect(arena.deathFood.length).toBeGreaterThan(0);
   });
 });
 
 describe("configurable collisions (§5)", () => {
   it("deadly walls end the run", () => {
-    const w = createWorld(BASE, "comecando", 8);
-    for (let i = 0; i < 2000 && w.phase === "playing"; i++) {
-      stepWorld(w, DT, [{ type: "steer", angle: 0 }]); // drive right into the wall
-    }
-    expect(w.phase).toBe("dead");
-    expect(w.deathReason).toBe("wall");
+    const arena = createArena(makeConfig(), "comecando", 8);
+    const snake = addHuman(arena, "p1", "Eu");
+    for (let i = 0; i < 3000 && snake.alive; i++) stepArena(arena, DT, { p1: 0 });
+    expect(snake.alive).toBe(false);
+    expect(snake.deathReason).toBe("wall");
   });
 
   it("soft walls clamp and never kill", () => {
-    const w = createWorld(SOFT, "comecando", 8);
-    for (let i = 0; i < 800; i++) stepWorld(w, DT, [{ type: "steer", angle: 0 }]);
-    expect(w.phase).toBe("playing");
-    expect(w.headX).toBeLessThanOrEqual(SOFT.worldWidth - SOFT.snakeRadius + 1e-6);
+    const arena = createArena(SOLO, "comecando", 8);
+    const snake = addHuman(arena, "p1", "Eu");
+    for (let i = 0; i < 800; i++) stepArena(arena, DT, { p1: 0 });
+    expect(snake.alive).toBe(true);
+    expect(snake.headX).toBeLessThanOrEqual(SOLO.worldWidth - SOLO.snakeRadius + 1e-6);
   });
 
   it("self-collision respects the neck grace and the on/off flag", () => {
-    const w = createWorld(BASE, "comecando", 8);
-    // Place a body segment exactly on the head.
+    const cfg = makeConfig();
+    const arena = createArena(cfg, "comecando", 8);
+    const snake = addHuman(arena, "p1", "Eu");
+
     const headOverlap = () => {
-      w.segments = [{ x: w.headX, y: w.headY }];
-      for (let i = 1; i <= 12; i++) w.segments.push({ x: w.headX, y: w.headY });
+      snake.segments = [{ x: snake.headX, y: snake.headY }];
+      for (let i = 1; i <= 12; i++) snake.segments.push({ x: snake.headX, y: snake.headY });
     };
 
-    // Flag off ⇒ never a hit.
-    w.config.collision.selfCollision = false;
+    cfg.collision.selfCollision = false;
     headOverlap();
-    expect(isSelfHit(w)).toBe(false);
+    expect(isSelfHit(snake, cfg)).toBe(false);
 
-    // Flag on, but only neck segments overlap ⇒ no hit.
-    w.config.collision.selfCollision = true;
-    w.config.collision.neckGraceSegments = 8;
-    w.segments = [{ x: w.headX, y: w.headY }];
-    for (let i = 1; i <= 6; i++) w.segments.push({ x: w.headX, y: w.headY }); // within neck
-    expect(isSelfHit(w)).toBe(false);
+    cfg.collision.selfCollision = true;
+    cfg.collision.neckGraceSegments = 8;
+    snake.segments = [{ x: snake.headX, y: snake.headY }];
+    for (let i = 1; i <= 6; i++) snake.segments.push({ x: snake.headX, y: snake.headY });
+    expect(isSelfHit(snake, cfg)).toBe(false);
 
-    // A far body segment overlapping the head ⇒ hit.
     headOverlap();
-    expect(isSelfHit(w)).toBe(true);
+    expect(isSelfHit(snake, cfg)).toBe(true);
   });
 
-  it("quit ends the run with reason 'quit'", () => {
-    const w = createWorld(SOFT, "comecando", 8);
-    run(w, 30);
-    quitRun(w);
-    expect(w.phase).toBe("dead");
-    expect(w.deathReason).toBe("quit");
+  it("quit ends a snake's run with reason 'quit'", () => {
+    const arena = createArena(SOLO, "comecando", 8);
+    const snake = addHuman(arena, "p1", "Eu");
+    run(arena, 30);
+    quitSnake(arena, "p1");
+    expect(snake.alive).toBe(false);
+    expect(snake.deathReason).toBe("quit");
+  });
+});
+
+describe("bot population", () => {
+  it("backfills to botTarget and yields a slot when a human joins", () => {
+    const arena = createArena(makeConfig({ botTarget: 8 }), "praticando", 5);
+    expect(arena.snakes.filter((s) => s.alive)).toHaveLength(8);
+    expect(arena.snakes.every((s) => s.isBot)).toBe(true);
+
+    addHuman(arena, "p1", "Eu");
+    const alive = arena.snakes.filter((s) => s.alive);
+    expect(alive).toHaveLength(8); // 1 human + 7 bots
+    expect(alive.filter((s) => !s.isBot)).toHaveLength(1);
   });
 });

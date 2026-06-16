@@ -21,17 +21,23 @@ export const SCENE_KEYS = {
 export interface GameStartData {
   level: LevelId;
   collision: CollisionConfig;
+  /** Online = real multiplayer via PartyKit; offline = local arena with bots. */
+  online: boolean;
+  name: string;
 }
 
 /** Data passed GameScene → GameOverScene. */
 export interface GameOverData {
   level: LevelId;
   collision: CollisionConfig;
+  online: boolean;
+  name: string;
   score: number;
   length: number;
   correct: number;
   attempts: number;
   bestStreak: number;
+  kills: number;
   stars: number;
   accuracy: number;
   isNewRecord: boolean;

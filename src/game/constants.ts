@@ -50,6 +50,9 @@ export const TEXTURE = {
   food: "food",
   snakeHead: "snake-head",
   snakeBody: "snake-body",
+  snakeHeadBase: "snake-head-base", // neutral white head, tinted per snake
+  snakeBodyBase: "snake-body-base", // neutral white body, tinted per snake
+  snakeEyes: "snake-eyes", // untinted eyes/smile overlay drawn on the head
   bubble: ["bubble-0", "bubble-1", "bubble-2", "bubble-3"] as const,
   particle: "particle",
   star: "star",
@@ -57,13 +60,29 @@ export const TEXTURE = {
   touchRing: "touch-ring",
 } as const;
 
+/** Distinct snake colours (head + body tint), one per colorIndex (mod length). */
+export const SNAKE_PALETTE = [
+  0x34d399, // green
+  0x00b4d8, // blue
+  0x9b5de5, // purple
+  0xff4d6d, // red-pink
+  0xff9f1c, // orange
+  0x22d3ee, // cyan
+  0xf472b6, // rose
+  0xfacc15, // yellow
+] as const;
+
 export const DEPTH = {
   bg: 0,
   worldBorder: 2,
   food: 8,
+  deathFood: 9,
   answer: 12,
   snakeBody: 20,
   snakeHead: 60,
+  snakeEyes: 61,
+  selfRing: 19,
+  nameTag: 62,
   touchRing: 70,
   particle: 80,
   floatingText: 90,
@@ -135,6 +154,15 @@ export const CORRECT_BOOST_SEGMENTS = 6;
 export const CORRECT_BASE_SCORE = 10;
 export const WRONG_SHRINK_SEGMENTS = 1;
 
+// Multiplayer arena
+export const BOT_TARGET = 10; // keep ~this many snakes alive (humans + bots)
+export const MAX_SNAKES = 24; // hard cap on total snakes in the arena
+export const AOI_RADIUS = 1500; // only snakes/food within this of you are sent
+export const DEATH_FOOD_SPACING = 26; // sample a dead snake's body every N px
+export const DEATH_FOOD_GROWTH = 2; // segments gained per death-food orb
+export const DEATH_FOOD_SCORE = 3;
+export const RESPAWN_AFTER_DEATH = true;
+
 /** Answer-orb radius by device (§13). */
 export const BUBBLE_RADIUS_BY_DEVICE: Record<DeviceKind, number> = {
   desktop: 42,
@@ -176,5 +204,12 @@ export function makeSimConfig(collision: CollisionConfig, answerRadius: number):
     correctBoostSegments: CORRECT_BOOST_SEGMENTS,
     correctBaseScore: CORRECT_BASE_SCORE,
     wrongShrinkSegments: WRONG_SHRINK_SEGMENTS,
+    botTarget: BOT_TARGET,
+    maxSnakes: MAX_SNAKES,
+    aoiRadius: AOI_RADIUS,
+    deathFoodSpacing: DEATH_FOOD_SPACING,
+    deathFoodGrowth: DEATH_FOOD_GROWTH,
+    deathFoodScore: DEATH_FOOD_SCORE,
+    respawnAfterDeath: RESPAWN_AFTER_DEATH,
   };
 }

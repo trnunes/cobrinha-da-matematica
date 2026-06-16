@@ -1,92 +1,109 @@
 /**
- * challenge.ts — the periodic math-challenge state machine (redesign).
+ * challenge.ts — the SHARED periodic math challenge (arena edition).
  *
- *   idle  ──(interval elapses)──▶  active (answer orbs near the snake)
- *   active ──(eat an answer / time out)──▶ idle
+ *   idle  ──(interval elapses)──▶  active (one question; answer orbs ring EACH snake)
+ *   active ──(global timeout)──▶ idle
  *
- * A correct answer gives a big growth boost; a wrong one is gentle; ignoring it
- * just lets the orbs fade with no penalty. Deterministic via the threaded Rng.
+ * The question is global: every snake answers the same one. But each snake gets
+ * its OWN ring of answer orbs around its head, and only the snake that eats its
+ * correct orb is boosted. Answering does NOT end the round for anyone else — the
+ * question rotates purely on the global timer (the player's chosen lifecycle).
+ * Deterministic via the threaded Rng.
  */
 
 import { Rng } from "../rng";
-import type { WorldState } from "../WorldState";
+import type { ArenaState, SnakeState } from "../WorldState";
 import { generateChallenge } from "./MathChallenge";
-import { spawnAnswersNearSnake } from "./spawning";
+import { spawnAnswersForSnake } from "./spawning";
 import { streakMultiplier } from "./scoring";
 
-export function startChallenge(world: WorldState, rng: Rng): void {
-  world.challenge = generateChallenge(world.level, rng);
-  world.answers = spawnAnswersNearSnake(world, rng);
-  world.challengePhase = "active";
-  world.challengeTimer = world.config.challengeTimeoutSeconds;
-  world.events.push({ type: "challengeStart" });
+export function startChallenge(arena: ArenaState, rng: Rng): void {
+  arena.challenge = generateChallenge(arena.level, rng);
+  arena.challengePhase = "active";
+  arena.challengeTimer = arena.config.challengeTimeoutSeconds;
+  for (const s of arena.snakes) {
+    if (!s.alive) continue;
+    s.answered = false;
+    spawnAnswersForSnake(arena, s, rng);
+  }
+  arena.events.push({ type: "challengeStart" });
 }
 
 /** Return to idle and schedule the next challenge. */
-export function endChallenge(world: WorldState): void {
-  world.challengePhase = "idle";
-  world.challenge = null;
-  world.answers = [];
-  world.challengeTimer = world.config.challengeIntervalSeconds;
-}
-
-/** Advance the challenge clock; may start a challenge or expire the current one. */
-export function updateChallenge(world: WorldState, dt: number, rng: Rng): void {
-  world.challengeTimer -= dt;
-  if (world.challengeTimer > 0) return;
-
-  if (world.challengePhase === "idle") {
-    startChallenge(world, rng);
-  } else {
-    endChallenge(world);
-    world.events.push({ type: "challengeExpire" });
+export function endChallenge(arena: ArenaState): void {
+  arena.challengePhase = "idle";
+  arena.challenge = null;
+  arena.challengeTimer = arena.config.challengeIntervalSeconds;
+  for (const s of arena.snakes) {
+    s.answers = [];
+    s.answered = false;
   }
 }
 
-/** Resolve eating an answer orb. Ends the challenge afterwards. */
-export function resolveAnswer(world: WorldState, index: number): void {
-  const cfg = world.config;
-  const orb = world.answers[index];
-  world.attempts++;
+/** Advance the shared challenge clock; may start a challenge or expire the current one. */
+export function updateChallenge(arena: ArenaState, dt: number, rng: Rng): void {
+  arena.challengeTimer -= dt;
+  if (arena.challengeTimer > 0) return;
+
+  if (arena.challengePhase === "idle") {
+    startChallenge(arena, rng);
+  } else {
+    endChallenge(arena);
+    arena.events.push({ type: "challengeExpire" });
+  }
+}
+
+/**
+ * Resolve one snake eating one of its own answer orbs. Scores that snake only and
+ * marks it answered (its orbs are cleared); the shared round keeps running for
+ * everyone else until the global timer expires.
+ */
+export function resolveAnswer(arena: ArenaState, snake: SnakeState, index: number): void {
+  const cfg = arena.config;
+  const orb = snake.answers[index];
+  snake.attempts++;
 
   if (orb.isCorrect) {
-    world.correct++;
-    world.streak++;
-    if (world.streak > world.bestStreak) world.bestStreak = world.streak;
-    world.multiplier = streakMultiplier(world.streak);
-    const gained = cfg.correctBaseScore * world.multiplier;
-    world.score += gained;
-    world.segmentCount += cfg.correctBoostSegments;
+    snake.correct++;
+    snake.streak++;
+    if (snake.streak > snake.bestStreak) snake.bestStreak = snake.streak;
+    snake.multiplier = streakMultiplier(snake.streak);
+    const gained = cfg.correctBaseScore * snake.multiplier;
+    snake.score += gained;
+    snake.segmentCount += cfg.correctBoostSegments;
 
-    if (world.correct % cfg.speedIncreaseEvery === 0) {
-      const next = Math.min(world.maxSpeed, world.speed + cfg.speedIncreaseAmount);
-      if (next !== world.speed) {
-        world.speed = next;
-        world.events.push({ type: "speedUp", speed: next });
+    if (snake.correct % cfg.speedIncreaseEvery === 0) {
+      const next = Math.min(snake.maxSpeed, snake.speed + cfg.speedIncreaseAmount);
+      if (next !== snake.speed) {
+        snake.speed = next;
+        arena.events.push({ type: "speedUp", id: snake.id, speed: next });
       }
     }
 
-    world.events.push({
+    arena.events.push({
       type: "correct",
+      id: snake.id,
       gained,
       boost: cfg.correctBoostSegments,
-      multiplier: world.multiplier,
-      streak: world.streak,
+      multiplier: snake.multiplier,
+      streak: snake.streak,
       x: orb.x,
       y: orb.y,
       value: orb.value,
     });
   } else {
-    world.streak = 0;
-    world.multiplier = 1;
-    world.segmentCount = Math.max(cfg.minSegments, world.segmentCount - cfg.wrongShrinkSegments);
-    world.events.push({
+    snake.streak = 0;
+    snake.multiplier = 1;
+    snake.segmentCount = Math.max(cfg.minSegments, snake.segmentCount - cfg.wrongShrinkSegments);
+    arena.events.push({
       type: "wrong",
-      correctValue: world.challenge?.answer ?? orb.value,
+      id: snake.id,
+      correctValue: arena.challenge?.answer ?? orb.value,
       x: orb.x,
       y: orb.y,
     });
   }
 
-  endChallenge(world);
+  snake.answered = true;
+  snake.answers = [];
 }

@@ -17,6 +17,8 @@ function reasonMessage(reason: DeathReason | null, correct: number): string {
       return "Você bateu na parede!";
     case "self":
       return "A cobrinha se enrolou!";
+    case "snake":
+      return "Outra cobra te pegou!";
     default:
       return correct > 0 ? "Boa rodada!" : "Bora tentar de novo!";
   }
@@ -69,7 +71,7 @@ export class GameOverScene extends Phaser.Scene {
     const levelLabel = LEVELS.find((l) => l.id === data.level)?.label ?? data.level;
     const accuracyPct = Math.round(data.accuracy * 100);
     const lines = [
-      `Pontos: ${data.score}`,
+      `Pontos: ${data.score}  ·  Cobras comidas: ${data.kills}`,
       `Acertos: ${data.correct} de ${data.attempts}  ·  Precisão: ${accuracyPct}%`,
       `Melhor sequência: ${data.bestStreak}  ·  Nível: ${levelLabel}`,
     ];
@@ -84,7 +86,12 @@ export class GameOverScene extends Phaser.Scene {
       label: "Jogar de novo",
       fontSize: 30,
       onClick: () => {
-        const start: GameStartData = { level: data.level, collision: data.collision };
+        const start: GameStartData = {
+          level: data.level,
+          collision: data.collision,
+          online: data.online,
+          name: data.name,
+        };
         this.scene.start(SCENE_KEYS.Game, start);
       },
     });
