@@ -148,6 +148,7 @@ export function createSnake(
     segments: [],
     alive: true,
     deathReason: null,
+    spawnGrace: cfg.spawnGraceSeconds,
     score: 0,
     streak: 0,
     bestStreak: 0,
@@ -251,6 +252,7 @@ export function stepArena(arena: ArenaState, dt: number, steers: SteerInputs): v
   // 2. Move every living snake; resolve walls + self-collision per snake.
   for (const snake of arena.snakes) {
     if (!snake.alive) continue;
+    if (snake.spawnGrace > 0) snake.spawnGrace = Math.max(0, snake.spawnGrace - dt);
     advanceSnake(snake, cfg, dt);
     const wallDied = handleWalls(snake, cfg);
     pushTrail(snake, cfg);
@@ -260,7 +262,10 @@ export function stepArena(arena: ArenaState, dt: number, steers: SteerInputs): v
   }
 
   // 3. Snake-vs-snake. Head→body kills the body owner; head→head, longer wins.
+  //    Spawn-protected snakes neither die nor score a kill, so a just-spawned
+  //    small snake can't be farmed before its grace runs out.
   for (const kill of resolveSnakeCollisions(arena)) {
+    if (kill.victim.spawnGrace > 0 || (kill.killer && kill.killer.spawnGrace > 0)) continue;
     if (kill.killer) {
       kill.killer.kills++;
       arena.events.push({

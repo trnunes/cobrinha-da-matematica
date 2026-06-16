@@ -62,6 +62,7 @@ function makeConfig(over: Partial<SimConfig> = {}): SimConfig {
     deathFoodGrowth: 2,
     deathFoodScore: 3,
     respawnAfterDeath: true,
+    spawnGraceSeconds: 0, // default off so collision tests stay direct; opt in per-test
     ...over,
   };
 }
@@ -309,6 +310,36 @@ describe("snake-vs-snake collisions", () => {
     const kills = resolveSnakeCollisions(arena);
     expect(kills).toHaveLength(2);
     expect(kills.every((k) => k.killer === null)).toBe(true);
+  });
+
+  it("spawn grace protects a fresh snake, then expires", () => {
+    // A small, just-spawned snake overlapping a bigger one: while its grace is
+    // active stepArena must not kill it; once grace lapses, the kill lands. Zero
+    // the speeds and pin the heads together so the geometry is stable each tick.
+    const cfg = makeConfig({ spawnGraceSeconds: 3, foodTarget: 0, botTarget: 0 });
+    const arena = createArena(cfg, "comecando", 8);
+    const big = addHuman(arena, "big", "Big");
+    const small = addHuman(arena, "small", "Small");
+    big.segmentCount = 40; // bigger ⇒ would eat the smaller on contact
+    small.segmentCount = 8;
+    big.spawnGrace = 0; // the aggressor is already past its own grace
+    for (const s of [big, small]) {
+      s.speed = 0; // heads stay put across ticks
+      s.headX = 1000;
+      s.headY = 1000; // mid-world, clear of the deadly walls
+    }
+
+    stepArena(arena, DT, {});
+    expect(small.alive).toBe(true); // still protected
+
+    // Burn through the grace window (heads pinned together = constant head-to-head).
+    for (let i = 0; i < Math.ceil(3 / DT) + 2 && small.alive; i++) {
+      small.headX = big.headX;
+      small.headY = big.headY;
+      stepArena(arena, DT, {});
+    }
+    expect(small.alive).toBe(false); // grace lapsed → eaten
+    expect(big.alive).toBe(true);
   });
 
   it("a dead snake scatters into death-food", () => {

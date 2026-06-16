@@ -137,22 +137,29 @@ export const DEFAULT_COLLISION: CollisionConfig = {
   neckGraceSegments: NECK_GRACE_SEGMENTS,
 };
 
-// Food
-export const FOOD_TARGET = 300;
+// Food — flavour + a tiny score, but NOT how you grow. Math is the only real
+// engine of length now (see CORRECT_BOOST_SEGMENTS), so grazing can't out-pace
+// answering questions. Plenty of orbs still dot the world to keep it lively.
+export const FOOD_TARGET = 140;
 export const FOOD_RADIUS = 9;
-export const FOOD_GROWTH = 1;
+export const FOOD_GROWTH = 0; // grazing no longer lengthens the snake
 export const FOOD_SCORE = 1;
 export const FOOD_MIN_FROM_HEAD = 60;
 
-// Math challenge
+// Math challenge — the protagonist. A correct answer is the dominant source of
+// length (and therefore of who eats whom), dwarfing food and rivalling a kill.
 export const CHALLENGE_INTERVAL_SECONDS = 12;
 export const CHALLENGE_FIRST_DELAY_SECONDS = 5;
 export const CHALLENGE_TIMEOUT_SECONDS = 18; // doubled — the countdown was stressing kids
 export const ANSWER_COUNT = 4;
 export const ANSWER_SPAWN_RADIUS = 240;
-export const CORRECT_BOOST_SEGMENTS = 6;
+export const CORRECT_BOOST_SEGMENTS = 8; // big, deliberate growth for thinking
 export const CORRECT_BASE_SCORE = 10;
 export const WRONG_SHRINK_SEGMENTS = 1;
+
+// A freshly spawned or respawned snake can't be eaten for this long, so a small
+// snake gets a moment to find its footing (and answer) before a big one strikes.
+export const SPAWN_GRACE_SECONDS = 3;
 
 // Multiplayer arena
 export const BOT_TARGET = 10; // keep ~this many snakes alive (humans + bots)
@@ -211,5 +218,6 @@ export function makeSimConfig(collision: CollisionConfig, answerRadius: number):
     deathFoodGrowth: DEATH_FOOD_GROWTH,
     deathFoodScore: DEATH_FOOD_SCORE,
     respawnAfterDeath: RESPAWN_AFTER_DEATH,
+    spawnGraceSeconds: SPAWN_GRACE_SECONDS,
   };
 }

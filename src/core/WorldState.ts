@@ -74,6 +74,7 @@ export interface SimConfig {
   deathFoodGrowth: number; // segments gained per death-food orb
   deathFoodScore: number;
   respawnAfterDeath: boolean; // bots respawn; humans choose
+  spawnGraceSeconds: number; // fresh/respawned snakes can't be eaten for this long
 }
 
 export interface Point {
@@ -132,6 +133,7 @@ export interface SnakeState {
   // Life.
   alive: boolean;
   deathReason: DeathReason | null;
+  spawnGrace: number; // seconds of spawn protection remaining (0 = vulnerable)
 
   // Scoring (per snake).
   score: number;

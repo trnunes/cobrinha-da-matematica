@@ -2,6 +2,30 @@
 
 Todas as mudanças relevantes deste projeto são registradas aqui.
 
+## [Unreleased] — branch `feature/math-protagonist` — Math is the protagonist
+
+Makes the **math challenge** the centre of gravity of the game. Before, length (and
+therefore who eats whom) came from grazing the 300-orb food field; the math was a
+side activity. Now growth comes from **answering correctly**, so a long snake is a
+good mathematician — and "bigger eats smaller" becomes the competitive payoff of doing
+the math.
+
+### Changed
+
+- **Food no longer grows you** (`FOOD_GROWTH 1 → 0`) and the field is thinned
+  (`FOOD_TARGET 300 → 140`). Orbs stay for life/flavour + a tiny score, but can't
+  out-pace answering questions.
+- **Correct answers are the growth engine** (`CORRECT_BOOST_SEGMENTS 6 → 8`): the
+  dominant source of length, dwarfing food and rivalling a kill. Since size decides
+  snake-vs-snake duels, the better mathematician becomes the apex predator.
+
+### Added
+
+- **Spawn grace** (`SPAWN_GRACE_SECONDS = 3`): a fresh or respawned snake can't be
+  eaten (nor farm kills) for a few seconds, so a small snake gets a moment to find its
+  footing before a big one strikes. (`SimConfig.spawnGraceSeconds`, `SnakeState.spawnGrace`,
+  ticked down in `stepArena`; the kill loop skips protected snakes.) Covered by a new test.
+
 ## [Unreleased] — branch `feature/slither-arena` — Multiplayer arena
 
 Turns the single-player slither into a **real multiplayer arena**, additively, by
