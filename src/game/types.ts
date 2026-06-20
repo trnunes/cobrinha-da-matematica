@@ -15,6 +15,7 @@ export const SCENE_KEYS = {
   Start: "StartScene",
   Game: "GameScene",
   GameOver: "GameOverScene",
+  Letters: "LetterScene",
 } as const;
 
 /** Data passed StartScene → GameScene. */

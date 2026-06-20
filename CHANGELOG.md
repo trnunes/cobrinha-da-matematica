@@ -2,6 +2,27 @@
 
 Todas as mudanças relevantes deste projeto são registradas aqui.
 
+## [Unreleased] — branch `feature/letter-sounds` — "Sons das Letras" (phonics, ~age 4)
+
+A separate **calm mode** for the littlest players who are learning the *sounds of
+letters* in Portuguese — not the competitive arena. A picture appears and the child
+drives the snake to the orb showing the letter the word starts with. **Vowels only**
+to start (A E I O U). No enemies, no death, no timer, no score pressure; a wrong pick
+just gently says "tenta de novo". Words and letters are **spoken in pt-BR**, so a
+pre-reader can play alone.
+
+### Added
+
+- **`LetterScene`** (`scenes/LetterScene.ts`): single local snake (no arena sim/network)
+  on the 960×640 design canvas, steered by tap/drag toward where you point. Reuses
+  `SnakesView`, `ParticleBurst`, `FloatingText`, and `Sfx`. Correct answers grow the snake
+  a little, pop a star, chime, and praise aloud; the picture changes each round.
+- **Phonics data** (`letters/phonics.ts`): vowel-initial words paired with emoji "pictures"
+  (no asset files) — 4 per vowel. Easy to extend to consonants later.
+- **Speech** (`systems/Speech.ts`): Portuguese text-to-speech via the Web Speech API
+  (no audio files); picks a pt-BR voice and degrades to silent if unavailable.
+- **Start-screen entry**: a "🔤 Sons das Letras (4 anos)" button launches the mode.
+
 ## [Unreleased] — branch `feature/math-shooting` — Earn a shot by doing math
 
 Playtesting the math-protagonist build showed kids' attention drifting from math to

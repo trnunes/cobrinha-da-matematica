@@ -55,8 +55,19 @@ export class StartScene extends Phaser.Scene {
       stroke: "#ffffff",
       strokeThickness: 6,
     });
-    addText(this, CX, 110, "Arena multiplayer — cresça comendo, acerte as contas e desvie das outras cobras!", 22, PALETTE.textSoft);
-    addText(this, CX, 148, "Cobra MAIOR vence ao encostar em outra. Setas/WASD ou arraste para guiar.", 18, PALETTE.textSoft);
+    addText(this, CX, 108, "Arena multiplayer — cresça comendo, acerte as contas e desvie das outras cobras!", 22, PALETTE.textSoft);
+
+    // Separate calm mode for the littlest players (ages ~4): letters, not the arena.
+    createButton(this, {
+      x: CX,
+      y: 152,
+      width: 470,
+      height: 50,
+      label: "🔤 Sons das Letras (4 anos) ▶",
+      fontSize: 24,
+      fill: PALETTE.snakeEdge,
+      onClick: () => this.scene.start(SCENE_KEYS.Letters),
+    });
 
     addText(this, CX, 206, "Quantos anos você tem?", 26, PALETTE.textDark);
     const xs = rowX(CX, 720, AGES.length);
