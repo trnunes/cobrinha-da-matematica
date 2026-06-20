@@ -3,7 +3,7 @@
  * Pure data + a SimConfig builder. No Phaser imports, so the core may read it.
  */
 
-import type { CollisionConfig, LevelId, SimConfig } from "../core/WorldState";
+import type { ChallengeKind, CollisionConfig, LevelId, SimConfig } from "../core/WorldState";
 import type { DeviceKind } from "./types";
 
 /** Camera viewport (logical) — the world itself is much bigger (WORLD_*). */
@@ -197,8 +197,13 @@ export const PAUSE_BUTTON_SIZE = 56;
 export const HUD_HEIGHT = 112; // top band for the challenge banner / HUD
 
 /** Build the SimConfig handed to the core. */
-export function makeSimConfig(collision: CollisionConfig, answerRadius: number): SimConfig {
+export function makeSimConfig(
+  collision: CollisionConfig,
+  answerRadius: number,
+  challengeKind: ChallengeKind = "math",
+): SimConfig {
   return {
+    challengeKind,
     worldWidth: WORLD_WIDTH,
     worldHeight: WORLD_HEIGHT,
     simTickHz: SIM_TICK_HZ,

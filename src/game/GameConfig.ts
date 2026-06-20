@@ -9,7 +9,6 @@ import { BootScene } from "./scenes/BootScene";
 import { StartScene } from "./scenes/StartScene";
 import { GameScene } from "./scenes/GameScene";
 import { GameOverScene } from "./scenes/GameOverScene";
-import { LetterScene } from "./scenes/LetterScene";
 
 export function createGameConfig(parent: string): Phaser.Types.Core.GameConfig {
   return {
@@ -30,6 +29,6 @@ export function createGameConfig(parent: string): Phaser.Types.Core.GameConfig {
       antialias: true,
       powerPreference: "high-performance",
     },
-    scene: [BootScene, StartScene, GameScene, GameOverScene, LetterScene],
+    scene: [BootScene, StartScene, GameScene, GameOverScene],
   };
 }

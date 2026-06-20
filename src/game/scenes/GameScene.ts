@@ -7,7 +7,7 @@
  * leaderboard are screen-pinned and reflow on RESIZE (any orientation).
  */
 import Phaser from "phaser";
-import type { CollisionConfig, LevelId, SimConfig } from "../../core/WorldState";
+import type { ChallengeKind, CollisionConfig, LevelId, SimConfig } from "../../core/WorldState";
 import { accuracyOf, computeStars } from "../../core/rules/scoring";
 import { LocalTransport } from "../../net/LocalTransport";
 import { SocketTransport } from "../../net/SocketTransport";
@@ -28,6 +28,7 @@ import { createButton, type Button } from "../ui/ButtonFactory";
 import { detectLayout } from "../systems/ResponsiveLayoutSystem";
 import { InputSystem } from "../systems/InputSystem";
 import { Sfx } from "../systems/Sfx";
+import { Speech } from "../systems/Speech";
 import { LocalProgress } from "../systems/LocalProgress";
 import { SnakesView } from "../entities/SnakeView";
 import { FoodLayer } from "../entities/FoodLayer";
@@ -45,10 +46,12 @@ export class GameScene extends Phaser.Scene {
   private collision: CollisionConfig = DEFAULT_COLLISION;
   private online = false;
   private playerName = "Você";
+  private challengeKind: ChallengeKind = "math";
 
   private transport!: Transport;
   private inputSystem!: InputSystem;
   private sfx = new Sfx();
+  private speech = new Speech();
   private selfId = "";
 
   private snakes!: SnakesView;
@@ -68,6 +71,7 @@ export class GameScene extends Phaser.Scene {
   private streakText!: Phaser.GameObjects.Text;
   private leaderboardText!: Phaser.GameObjects.Text;
   private questionText!: Phaser.GameObjects.Text;
+  private challengeEmoji!: Phaser.GameObjects.Text;
   private timerTrack!: Phaser.GameObjects.Rectangle;
   private timerFill!: Phaser.GameObjects.Rectangle;
   private pauseButton!: Phaser.GameObjects.Image;
@@ -106,7 +110,9 @@ export class GameScene extends Phaser.Scene {
   create(data: GameStartData): void {
     this.level = data?.level ?? "comecando";
     this.collision = data?.collision ?? DEFAULT_COLLISION;
-    this.online = data?.online ?? false;
+    this.challengeKind = data?.challengeKind ?? "math";
+    // Letters mode is offline-only for now (the shared server runs math).
+    this.online = (data?.online ?? false) && this.challengeKind === "math";
     this.playerName = data?.name ?? "Você";
     this.finished = false;
     this.ready = false;
@@ -162,7 +168,7 @@ export class GameScene extends Phaser.Scene {
       const host = import.meta.env.VITE_PARTYKIT_HOST || location.host;
       return new SocketTransport(host);
     }
-    const config = makeSimConfig(this.collision, bubbleRadius);
+    const config = makeSimConfig(this.collision, bubbleRadius, this.challengeKind);
     const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) | 0;
     return new LocalTransport(config, this.level, seed);
   }
@@ -276,6 +282,10 @@ export class GameScene extends Phaser.Scene {
             this.floating.spawn(event.x, event.y - 92, msg, PALETTE.warn, 28);
           }
           this.lastMultiplier = event.multiplier;
+          if (this.challengeKind === "letters") {
+            const c = this.curr?.challenge;
+            if (c?.answerLabel) this.speech.say(`Isso! ${c.answerLabel}, de ${c.text}!`);
+          }
           break;
         }
         case "wrong": {
@@ -284,10 +294,13 @@ export class GameScene extends Phaser.Scene {
           this.floating.spawn(
             event.x,
             event.y + 24,
-            `A resposta era ${event.correctValue}`,
+            this.challengeKind === "letters"
+              ? `Era a letra ${event.correctValue}`
+              : `A resposta era ${event.correctValue}`,
             PALETTE.textSoft,
             22,
           );
+          if (this.challengeKind === "letters") this.speech.say("Quase! Tenta de novo.");
           this.lastMultiplier = 1;
           break;
         }
@@ -406,6 +419,11 @@ export class GameScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(DEPTH.hud)
       .setVisible(false);
+    // Letters mode shows a big picture (emoji) instead of a math question.
+    this.challengeEmoji = addText(this, 0, 40, "", 56, PALETTE.textDark)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.hud)
+      .setVisible(false);
     this.timerTrack = this.add
       .rectangle(0, 78, 260, 8, PALETTE.textSoft, 0.25)
       .setScrollFactor(0)
@@ -486,12 +504,16 @@ export class GameScene extends Phaser.Scene {
 
     this.leaderboardText.setText(this.formatLeaderboard(w));
 
-    const active = w.challenge.phase === "active" && w.challenge.text !== null;
-    this.questionText.setVisible(active);
+    const letters = this.challengeKind === "letters";
+    const active =
+      w.challenge.phase === "active" && (letters ? w.challenge.emoji !== null : w.challenge.text !== null);
+    this.questionText.setVisible(active && !letters);
+    this.challengeEmoji.setVisible(active && letters);
     this.timerTrack.setVisible(active);
     this.timerFill.setVisible(active);
-    if (active && w.challenge.text) {
-      this.questionText.setText(w.challenge.text);
+    if (active) {
+      if (letters && w.challenge.emoji) this.challengeEmoji.setText(w.challenge.emoji);
+      else if (!letters && w.challenge.text) this.questionText.setText(w.challenge.text);
       const ratio = clamp(w.challenge.timer / w.challenge.timeout, 0, 1);
       this.timerFill.width = 260 * ratio;
     }
@@ -523,10 +545,16 @@ export class GameScene extends Phaser.Scene {
   }
 
   private flashQuestion(): void {
-    this.questionText.setVisible(true);
-    this.tweens.killTweensOf(this.questionText);
-    this.questionText.setScale(0.7);
-    this.tweens.add({ targets: this.questionText, scale: 1, duration: 260, ease: "Back.out" });
+    const target = this.challengeKind === "letters" ? this.challengeEmoji : this.questionText;
+    target.setVisible(true);
+    this.tweens.killTweensOf(target);
+    target.setScale(0.7);
+    this.tweens.add({ targets: target, scale: 1, duration: 260, ease: "Back.out" });
+    // Speak the word aloud for the pre-reader.
+    if (this.challengeKind === "letters") {
+      const word = this.curr?.challenge.text;
+      if (word) this.speech.say(word);
+    }
   }
 
   private updateTouchRing(paused: boolean): void {
@@ -581,6 +609,7 @@ export class GameScene extends Phaser.Scene {
     // On phones the challenge banner sits a touch lower + smaller so it clears the
     // short length label on the left and the ranking on the right.
     this.questionText.setPosition(w / 2, this.isPhone ? 48 : 40).setFontSize(this.isPhone ? 24 : 32);
+    this.challengeEmoji.setPosition(w / 2, this.isPhone ? 50 : 44).setFontSize(this.isPhone ? 52 : 62);
     this.timerTrack.setPosition(w / 2, 78);
     this.timerFill.setPosition(w / 2 - 130, 78);
     this.pauseButton.setPosition(w - 44, 44);
@@ -656,5 +685,6 @@ export class GameScene extends Phaser.Scene {
     this.floating?.destroy();
     this.particles?.destroy();
     this.sfx.close();
+    this.speech.stop();
   }
 }

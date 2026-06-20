@@ -66,7 +66,7 @@ export class StartScene extends Phaser.Scene {
       label: "🔤 Sons das Letras (4 anos) ▶",
       fontSize: 24,
       fill: PALETTE.snakeEdge,
-      onClick: () => this.scene.start(SCENE_KEYS.Letters),
+      onClick: () => this.startLetters(),
     });
 
     addText(this, CX, 206, "Quantos anos você tem?", 26, PALETTE.textDark);
@@ -208,6 +208,18 @@ export class StartScene extends Phaser.Scene {
       collision,
       online,
       name: this.playerName,
+    };
+    this.scene.start(SCENE_KEYS.Game, data);
+  }
+
+  /** Same arena game, but the challenge is vowel-picture phonics (offline). */
+  private startLetters(): void {
+    const data: GameStartData = {
+      level: "comecando",
+      collision: DEFAULT_COLLISION,
+      online: false,
+      name: this.playerName,
+      challengeKind: "letters",
     };
     this.scene.start(SCENE_KEYS.Game, data);
   }

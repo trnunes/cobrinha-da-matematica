@@ -14,11 +14,15 @@
 import { Rng } from "../rng";
 import type { ArenaState, SnakeState } from "../WorldState";
 import { generateChallenge } from "./MathChallenge";
+import { generateLetterChallenge } from "./LetterChallenge";
 import { spawnAnswersForSnake } from "./spawning";
 import { streakMultiplier } from "./scoring";
 
 export function startChallenge(arena: ArenaState, rng: Rng): void {
-  arena.challenge = generateChallenge(arena.level, rng);
+  arena.challenge =
+    arena.config.challengeKind === "letters"
+      ? generateLetterChallenge(rng)
+      : generateChallenge(arena.level, rng);
   arena.challengePhase = "active";
   arena.challengeTimer = arena.config.challengeTimeoutSeconds;
   for (const s of arena.snakes) {
@@ -90,7 +94,6 @@ export function resolveAnswer(arena: ArenaState, snake: SnakeState, index: numbe
       streak: snake.streak,
       x: orb.x,
       y: orb.y,
-      value: orb.value,
     });
   } else {
     snake.streak = 0;
@@ -99,7 +102,7 @@ export function resolveAnswer(arena: ArenaState, snake: SnakeState, index: numbe
     arena.events.push({
       type: "wrong",
       id: snake.id,
-      correctValue: arena.challenge?.answer ?? orb.value,
+      correctValue: arena.challenge?.answerLabel ?? orb.label,
       x: orb.x,
       y: orb.y,
     });

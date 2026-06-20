@@ -36,7 +36,7 @@ export class AnswerBubbleView {
       const diameter = bubble.radius * 2;
       this.image.setTexture(TEXTURE.bubble[bubble.colorIndex % TEXTURE.bubble.length]);
       this.image.setDisplaySize(diameter, diameter);
-      this.label.setText(String(bubble.value));
+      this.label.setText(bubble.label);
       this.label.setColor(css(PALETTE.number));
       this.label.setFontSize(Math.round(bubble.radius * 0.92));
 

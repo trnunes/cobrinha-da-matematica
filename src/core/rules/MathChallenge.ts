@@ -16,7 +16,16 @@ const MULT_FACTORS = [2, 3, 4, 5, 10] as const;
 function makeChallenge(operator: Operator, a: number, b: number): Challenge {
   const answer =
     operator === "+" ? a + b : operator === "-" ? a - b : a * b;
-  return { text: `Quanto é ${a} ${operator} ${b}?`, operator, a, b, answer };
+  return {
+    kind: "math",
+    text: `Quanto é ${a} ${operator} ${b}?`,
+    emoji: null,
+    answerLabel: String(answer),
+    operator,
+    a,
+    b,
+    answer,
+  };
 }
 
 function genComecando(rng: Rng): Challenge {

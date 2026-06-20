@@ -7,6 +7,7 @@
 import { Rng } from "../rng";
 import type { ArenaState, DeathFood, Orb, SnakeState } from "../WorldState";
 import { generateAnswerValues } from "./MathChallenge";
+import { generateLetterAnswers } from "./LetterChallenge";
 
 const TWO_PI = Math.PI * 2;
 
@@ -63,7 +64,10 @@ export function spawnAnswersForSnake(arena: ArenaState, snake: SnakeState, rng: 
     return;
   }
 
-  const values = generateAnswerValues(arena.challenge, cfg.answerCount, rng);
+  const labels =
+    arena.challenge.kind === "letters"
+      ? generateLetterAnswers(arena.challenge, cfg.answerCount, rng)
+      : generateAnswerValues(arena.challenge, cfg.answerCount, rng).map(String);
   const margin = cfg.answerRadius + 6;
   const minX = margin;
   const maxX = cfg.worldWidth - margin;
@@ -73,7 +77,7 @@ export function spawnAnswersForSnake(arena: ArenaState, snake: SnakeState, rng: 
   const sep2 = cfg.answerMinSeparation * cfg.answerMinSeparation;
 
   const placed = [];
-  for (let i = 0; i < values.length; i++) {
+  for (let i = 0; i < labels.length; i++) {
     let px = snake.headX;
     let py = snake.headY;
     for (let attempt = 0; attempt < 60; attempt++) {
@@ -105,8 +109,8 @@ export function spawnAnswersForSnake(arena: ArenaState, snake: SnakeState, rng: 
       y: py,
       radius: cfg.answerRadius,
       colorIndex: i % 4,
-      value: values[i],
-      isCorrect: values[i] === arena.challenge.answer,
+      label: labels[i],
+      isCorrect: labels[i] === arena.challenge.answerLabel,
     });
   }
   snake.answers = placed;

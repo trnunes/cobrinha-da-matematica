@@ -14,6 +14,8 @@
 
 export type LevelId = "comecando" | "praticando" | "desafio";
 export type Operator = "+" | "-" | "×";
+/** What kind of question the periodic challenge poses. */
+export type ChallengeKind = "math" | "letters";
 export type WallMode = "soft" | "deadly";
 export type DeathReason = "wall" | "self" | "snake" | "quit" | "shot";
 export type ChallengePhase = "idle" | "active";
@@ -54,7 +56,8 @@ export interface SimConfig {
   foodScore: number;
   foodMinFromHead: number; // don't spawn food right on a head
 
-  // Math challenge
+  // Periodic challenge
+  challengeKind: ChallengeKind; // "math" (default) or "letters" (phonics)
   challengeIntervalSeconds: number; // idle gap between challenges
   challengeFirstDelaySeconds: number;
   challengeTimeoutSeconds: number; // time to answer before the orbs fade
@@ -98,7 +101,7 @@ export interface Orb {
 }
 
 export interface AnswerOrb extends Orb {
-  value: number;
+  label: string; // what the orb shows: a number ("5") or a letter ("A")
   isCorrect: boolean;
 }
 
@@ -120,7 +123,11 @@ export interface Projectile {
 }
 
 export interface Challenge {
-  text: string;
+  kind: ChallengeKind;
+  text: string; // prompt line: the math question, or the word in letters mode
+  emoji: string | null; // letters mode: the picture; math: null
+  answerLabel: string; // the correct answer as shown ("5" or "A")
+  // math-only details (letters mode fills harmless defaults):
   operator: Operator;
   a: number;
   b: number;
@@ -185,9 +192,8 @@ export type SimEvent =
       streak: number;
       x: number;
       y: number;
-      value: number;
     }
-  | { type: "wrong"; id: string; correctValue: number; x: number; y: number }
+  | { type: "wrong"; id: string; correctValue: string; x: number; y: number }
   | { type: "challengeExpire" }
   | { type: "speedUp"; id: string; speed: number }
   | { type: "kill"; killerId: string; victimId: string; x: number; y: number }

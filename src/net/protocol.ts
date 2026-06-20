@@ -16,6 +16,7 @@
 import type {
   AnswerOrb,
   ArenaState,
+  ChallengeKind,
   ChallengePhase,
   DeathReason,
   LevelId,
@@ -72,8 +73,10 @@ export interface SelfStats {
 
 export interface ChallengeView {
   phase: ChallengePhase;
-  text: string | null;
-  answer: number | null;
+  kind: ChallengeKind;
+  text: string | null; // math question, or the word in letters mode
+  emoji: string | null; // letters mode: the picture
+  answerLabel: string | null; // the correct answer as shown ("5" or "A")
   timer: number;
   timeout: number;
 }
@@ -236,8 +239,10 @@ export function arenaView(
       : null,
     challenge: {
       phase: arena.challengePhase,
+      kind: arena.config.challengeKind,
       text: arena.challenge?.text ?? null,
-      answer: arena.challenge?.answer ?? null,
+      emoji: arena.challenge?.emoji ?? null,
+      answerLabel: arena.challenge?.answerLabel ?? null,
       timer: arena.challengeTimer,
       timeout: arena.config.challengeTimeoutSeconds,
     },

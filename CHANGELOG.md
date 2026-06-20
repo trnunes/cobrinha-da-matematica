@@ -4,24 +4,32 @@ Todas as mudanças relevantes deste projeto são registradas aqui.
 
 ## [Unreleased] — branch `feature/letter-sounds` — "Sons das Letras" (phonics, ~age 4)
 
-A separate **calm mode** for the littlest players who are learning the *sounds of
-letters* in Portuguese — not the competitive arena. A picture appears and the child
-drives the snake to the orb showing the letter the word starts with. **Vowels only**
-to start (A E I O U). No enemies, no death, no timer, no score pressure; a wrong pick
-just gently says "tenta de novo". Words and letters are **spoken in pt-BR**, so a
-pre-reader can play alone.
+The **same arena game** (snake, food, growth, shooting, bots) with the periodic
+challenge swapped from math to **vowel-picture phonics** for the littlest players
+learning the *sounds of letters* in Portuguese. A picture appears and you drive to the
+answer orb with the letter the word starts with. **Vowels only** to start (A E I O U).
+Words and letters are **spoken in pt-BR**, so a pre-reader can play.
 
 ### Added
 
-- **`LetterScene`** (`scenes/LetterScene.ts`): single local snake (no arena sim/network)
-  on the 960×640 design canvas, steered by tap/drag toward where you point. Reuses
-  `SnakesView`, `ParticleBurst`, `FloatingText`, and `Sfx`. Correct answers grow the snake
-  a little, pop a star, chime, and praise aloud; the picture changes each round.
-- **Phonics data** (`letters/phonics.ts`): vowel-initial words paired with emoji "pictures"
-  (no asset files) — 4 per vowel. Easy to extend to consonants later.
-- **Speech** (`systems/Speech.ts`): Portuguese text-to-speech via the Web Speech API
-  (no audio files); picks a pt-BR voice and degrades to silent if unavailable.
-- **Start-screen entry**: a "🔤 Sons das Letras (4 anos)" button launches the mode.
+- **Challenge "kind"** in the core (`ChallengeKind = "math" | "letters"`, `SimConfig.challengeKind`):
+  the periodic challenge dispatches by kind, so everything else (snake, eating answer orbs,
+  boost, shooting, bots) is identical to the math game.
+- **Letter challenges in the core** (`rules/LetterChallenge.ts`): deterministic via the
+  threaded `Rng` like `MathChallenge`. Vowel-initial words paired with emoji "pictures"
+  (no asset files), 4 per vowel — easy to extend to consonants. `generateLetterChallenge`
+  picks a picture; `generateLetterAnswers` offers the correct letter plus vowel distractors.
+- **Spoken Portuguese** (`systems/Speech.ts`): Web Speech API (no audio files); speaks the
+  word when a challenge appears and praises the right answer. Silent fallback if unavailable.
+- **Start-screen entry**: a "🔤 Sons das Letras (4 anos)" button launches the arena offline
+  in letters mode.
+
+### Changed
+
+- **Answer orbs carry a string `label`** (was numeric `value`), so an orb shows a number ("5")
+  or a letter ("A"). `AnswerBubbleView` and the wire `ChallengeView` (now `kind` + `emoji` +
+  `answerLabel`) follow suit; `GameScene` shows a big emoji instead of a math line in letters
+  mode. Online stays math-only for now (letters is offline).
 
 ## [Unreleased] — branch `feature/math-shooting` — Earn a shot by doing math
 

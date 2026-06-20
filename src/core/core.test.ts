@@ -19,6 +19,7 @@ import {
 import type { SteerInputs } from "./commands";
 import type { ArenaState, LevelId, SimConfig } from "./WorldState";
 import { generateAnswerValues, generateChallenge } from "./rules/MathChallenge";
+import { VOWELS, generateLetterAnswers, generateLetterChallenge } from "./rules/LetterChallenge";
 import { computeStars, streakMultiplier } from "./rules/scoring";
 import { isSelfHit, resolveSnakeCollisions } from "./rules/collision";
 import { resolveAnswer } from "./rules/challenge";
@@ -47,6 +48,7 @@ function makeConfig(over: Partial<SimConfig> = {}): SimConfig {
     foodGrowth: 1,
     foodScore: 1,
     foodMinFromHead: 60,
+    challengeKind: "math",
     challengeIntervalSeconds: 12,
     challengeFirstDelaySeconds: 2,
     challengeTimeoutSeconds: 9,
@@ -253,6 +255,48 @@ describe("shared math challenge", () => {
   });
 });
 
+describe("letters challenge (phonics)", () => {
+  it("generates a vowel picture challenge", () => {
+    const rng = new Rng(7);
+    for (let i = 0; i < 50; i++) {
+      const c = generateLetterChallenge(rng);
+      expect(c.kind).toBe("letters");
+      expect(c.emoji).not.toBeNull();
+      expect(c.text.length).toBeGreaterThan(0);
+      expect(VOWELS).toContain(c.answerLabel);
+    }
+  });
+
+  it("offers distinct vowel answers including the correct one", () => {
+    const rng = new Rng(11);
+    const c = generateLetterChallenge(rng);
+    const labels = generateLetterAnswers(c, 4, rng);
+    expect(labels).toHaveLength(4);
+    expect(new Set(labels).size).toBe(4); // distinct
+    expect(labels).toContain(c.answerLabel);
+    for (const l of labels) expect(VOWELS).toContain(l);
+  });
+
+  it("letters mode: orbs carry letters and the correct one boosts + earns a shot", () => {
+    const cfg = makeConfig({ challengeKind: "letters", botTarget: 0 });
+    const arena = createArena(cfg, "comecando", 5);
+    const snake = addHuman(arena, "p1", "Eu");
+    runUntil(arena, (a) => a.challengePhase === "active");
+    expect(arena.challenge?.kind).toBe("letters");
+    arena.food = [];
+    snake.speed = 0;
+    const correct = snake.answers.find((a) => a.isCorrect)!;
+    expect(VOWELS).toContain(correct.label);
+    const before = snake.segmentCount;
+    snake.headX = correct.x;
+    snake.headY = correct.y;
+    stepArena(arena, DT, {});
+    expect(snake.correct).toBe(1);
+    expect(snake.segmentCount).toBe(before + cfg.correctBoostSegments);
+    expect(snake.shots).toBe(cfg.shotsPerCorrect);
+  });
+});
+
 describe("snake-vs-snake collisions", () => {
   it("a snake that rams another's body dies (no eating, size-independent)", () => {
     const arena = createArena(SOLO, "comecando", 8);
@@ -387,10 +431,19 @@ describe("math shooting", () => {
     const rng = new Rng(arena.rngState);
     const s = createSnake(arena, { id: "a", name: "A", isBot: false }, rng);
     arena.snakes.push(s);
-    arena.challenge = { text: "1 + 1", operator: "+", a: 1, b: 1, answer: 2 };
+    arena.challenge = {
+      kind: "math",
+      text: "1 + 1",
+      emoji: null,
+      answerLabel: "2",
+      operator: "+",
+      a: 1,
+      b: 1,
+      answer: 2,
+    };
 
     const eatCorrect = (): void => {
-      s.answers = [{ id: 1, x: 0, y: 0, radius: 10, colorIndex: 0, value: 2, isCorrect: true }];
+      s.answers = [{ id: 1, x: 0, y: 0, radius: 10, colorIndex: 0, label: "2", isCorrect: true }];
       s.answered = false;
       resolveAnswer(arena, s, 0);
     };
