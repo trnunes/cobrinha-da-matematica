@@ -32,6 +32,9 @@ export interface Transport {
   /** Send the player's latest steer heading (radians). */
   sendSteer(angle: number): void;
 
+  /** Fire one math-shot (no-op server-side if the player has no ammo). */
+  fire(): void;
+
   /**
    * Advance local time by `dtMs`. LocalTransport steps the in-process arena here;
    * SocketTransport no-ops (snapshots arrive from the wire).

@@ -305,6 +305,62 @@ function drawFood(ctx: Ctx, w: number, h: number): void {
   ctx.fill();
 }
 
+/** Bright bolt: white-hot core + halo, tinted per owner at runtime via setTint. */
+function drawProjectile(ctx: Ctx, w: number, h: number): void {
+  const cx = w / 2;
+  const cy = h / 2;
+  const r = w / 2;
+  // glowing halo
+  const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+  glow.addColorStop(0, rgba(0xffffff, 1));
+  glow.addColorStop(0.45, rgba(0xffffff, 0.85));
+  glow.addColorStop(1, rgba(0xffffff, 0));
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  // solid hot core
+  ctx.fillStyle = rgba(0xffffff, 1);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.4, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** Round FIRE button face: warm disc with a target ring + crosshair. */
+function drawFireButton(ctx: Ctx, w: number, h: number): void {
+  const cx = w / 2;
+  const cy = h / 2;
+  const r = w / 2 - 3;
+  ctx.fillStyle = rgba(0x0f172a, 0.18);
+  ctx.beginPath();
+  ctx.arc(cx, cy + 3, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = hex(PALETTE.danger);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = rgba(0xffffff, 0.95);
+  ctx.lineWidth = Math.max(4, r * 0.12);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.6, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - r * 0.85);
+  ctx.lineTo(cx, cy - r * 0.5);
+  ctx.moveTo(cx, cy + r * 0.5);
+  ctx.lineTo(cx, cy + r * 0.85);
+  ctx.moveTo(cx - r * 0.85, cy);
+  ctx.lineTo(cx - r * 0.5, cy);
+  ctx.moveTo(cx + r * 0.5, cy);
+  ctx.lineTo(cx + r * 0.85, cy);
+  ctx.stroke();
+  ctx.fillStyle = rgba(0xffffff, 0.95);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.16, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function drawParticle(ctx: Ctx, w: number, h: number): void {
   const cx = w / 2;
   const cy = h / 2;
@@ -388,7 +444,9 @@ export function generateAllTextures(scene: Phaser.Scene): void {
     canvasTexture(scene, TEXTURE.bubble[i], 128, 128, makeBubbleDrawer(color));
   });
   canvasTexture(scene, TEXTURE.particle, 16, 16, drawParticle);
+  canvasTexture(scene, TEXTURE.projectile, 32, 32, drawProjectile);
   canvasTexture(scene, TEXTURE.star, 64, 64, drawStar);
   canvasTexture(scene, TEXTURE.pause, 56, 56, drawPause);
   canvasTexture(scene, TEXTURE.touchRing, 96, 96, drawTouchRing);
+  canvasTexture(scene, TEXTURE.fireButton, 128, 128, drawFireButton);
 }

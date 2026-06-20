@@ -2,6 +2,34 @@
 
 Todas as mudanças relevantes deste projeto são registradas aqui.
 
+## [Unreleased] — branch `feature/math-shooting` — Earn a shot by doing math
+
+Playtesting the math-protagonist build showed kids' attention drifting from math to
+hunting smaller snakes (eating a snake's death-food was a bigger, faster growth source
+than answering). This makes the combat they love a **reward for math**: answering a
+challenge correctly earns a **shot** you can fire to kill another snake. It's also an
+**equalizer** — a small snake that answers can take down a big hunter — which is exactly
+what a shared mixed-age arena needs. (Idea by a 4-year-old playtester.)
+
+### Added
+
+- **Shots earned by answering** (`SnakeState.shots`, capped at `MAX_SHOTS`): each correct
+  answer grants `SHOTS_PER_CORRECT` ammo (`rules/challenge.ts`).
+- **Projectiles in the deterministic core** (`WorldState.Projectile`, `ArenaState.projectiles`):
+  `stepArena` launches a bolt along the heading on a fire intent, advances it, expires it on
+  lifetime/leaving the world, and kills the first snake it hits — never the owner, never a
+  spawn-protected snake; the owner gets the kill (`Simulation.ts`, `collision.projectileHitsSnake`).
+  New death reason `"shot"`; new `fire`/`shotHit` events.
+- **Fire input end-to-end**: `FireInputs` + `Arena.requestFire`, `Transport.fire()`,
+  Local/Socket transports, the `{ t: "fire" }` message, and the PartyKit server handler.
+  `NetProjectile` + `self.shots` ride the AOI-culled snapshot.
+- **Shooting UI** built for phones: a big thumb-reachable **FIRE** button (bottom corner)
+  with an ammo count that pops when you earn a shot, spacebar on desktop, muzzle-flash and
+  hit bursts, and tinted bolts. An `InputSystem` exclusion zone keeps a FIRE tap from also
+  steering, so two-thumb play works.
+- Five new core tests (shot grant + cap, fire spends/creates a bolt, bolt kills an enemy and
+  credits the shooter, spawn grace blocks a bolt, bolt fizzles after its range).
+
 ## [Unreleased] — branch `feature/math-protagonist` — Math is the protagonist
 
 Makes the **math challenge** the centre of gravity of the game. Before, length (and

@@ -13,13 +13,18 @@ export interface SteerCommand {
   angle: number;
 }
 
+/** Fire a math-shot (earned by answering correctly) along the current heading. */
+export interface FireCommand {
+  type: "fire";
+}
+
 /** Reserved for v2 (sprint/boost). Accepted but currently ignored by the sim. */
 export interface BoostCommand {
   type: "boost";
   active: boolean;
 }
 
-export type Command = SteerCommand | BoostCommand;
+export type Command = SteerCommand | FireCommand | BoostCommand;
 
 /**
  * What the simulation consumes each tick: the latest steer heading per snake id.
@@ -27,3 +32,9 @@ export type Command = SteerCommand | BoostCommand;
  * unbounded command queue, which is what we want over a 20 Hz wire.
  */
 export type SteerInputs = Record<string, number>;
+
+/**
+ * Snake ids that pressed FIRE this tick. Edge-triggered (a set membership, not a
+ * held state like steer): being present means "spend one shot now".
+ */
+export type FireInputs = ReadonlySet<string>;

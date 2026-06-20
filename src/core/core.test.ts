@@ -21,6 +21,7 @@ import type { ArenaState, LevelId, SimConfig } from "./WorldState";
 import { generateAnswerValues, generateChallenge } from "./rules/MathChallenge";
 import { computeStars, streakMultiplier } from "./rules/scoring";
 import { isSelfHit, resolveSnakeCollisions } from "./rules/collision";
+import { resolveAnswer } from "./rules/challenge";
 
 function makeConfig(over: Partial<SimConfig> = {}): SimConfig {
   return {
@@ -55,6 +56,11 @@ function makeConfig(over: Partial<SimConfig> = {}): SimConfig {
     correctBoostSegments: 6,
     correctBaseScore: 10,
     wrongShrinkSegments: 1,
+    shotsPerCorrect: 1,
+    maxShots: 3,
+    projectileSpeed: 520,
+    projectileRadius: 9,
+    projectileRangeSeconds: 1.1,
     botTarget: 0,
     maxSnakes: 24,
     aoiRadius: 1500,
@@ -350,6 +356,109 @@ describe("snake-vs-snake collisions", () => {
     expect(snake.alive).toBe(false);
     expect(snake.deathReason).toBe("wall");
     expect(arena.deathFood.length).toBeGreaterThan(0);
+  });
+});
+
+describe("math shooting", () => {
+  it("a correct answer earns a shot, capped at maxShots", () => {
+    const arena = createArena(SOLO, "comecando", 1);
+    const rng = new Rng(arena.rngState);
+    const s = createSnake(arena, { id: "a", name: "A", isBot: false }, rng);
+    arena.snakes.push(s);
+    arena.challenge = { text: "1 + 1", operator: "+", a: 1, b: 1, answer: 2 };
+
+    const eatCorrect = (): void => {
+      s.answers = [{ id: 1, x: 0, y: 0, radius: 10, colorIndex: 0, value: 2, isCorrect: true }];
+      s.answered = false;
+      resolveAnswer(arena, s, 0);
+    };
+
+    eatCorrect();
+    expect(s.shots).toBe(SOLO.shotsPerCorrect);
+    for (let i = 0; i < 10; i++) eatCorrect();
+    expect(s.shots).toBe(SOLO.maxShots); // can't hoard past the cap
+  });
+
+  it("firing spends a shot and launches a bolt; no ammo does nothing", () => {
+    const arena = createArena(makeConfig({ botTarget: 0, foodTarget: 0 }), "comecando", 2);
+    const a = addHuman(arena, "a", "A");
+    a.speed = 0;
+
+    stepArena(arena, DT, {}, new Set(["a"])); // no ammo
+    expect(arena.projectiles).toHaveLength(0);
+    expect(a.shots).toBe(0);
+
+    a.shots = 2;
+    stepArena(arena, DT, {}, new Set(["a"]));
+    expect(arena.projectiles).toHaveLength(1);
+    expect(a.shots).toBe(1); // one spent
+  });
+
+  it("a bolt kills an enemy and credits the shooter, never its owner", () => {
+    const cfg = makeConfig({ botTarget: 0, foodTarget: 0, spawnGraceSeconds: 0 });
+    const arena = createArena(cfg, "comecando", 3);
+    const rng = new Rng(arena.rngState);
+    const a = createSnake(arena, { id: "a", name: "A", isBot: false }, rng);
+    const b = createSnake(arena, { id: "b", name: "B", isBot: false }, rng);
+    arena.snakes.push(a, b);
+    for (const s of [a, b]) {
+      s.speed = 0;
+      s.spawnGrace = 0;
+    }
+    a.headX = 1000;
+    a.headY = 1000;
+    a.heading = 0; // facing +x, straight at b
+    b.headX = 1300;
+    b.headY = 1000;
+    a.shots = 1;
+
+    stepArena(arena, DT, {}, new Set(["a"]));
+    for (let i = 0; i < 40 && b.alive; i++) stepArena(arena, DT, {});
+
+    expect(b.alive).toBe(false);
+    expect(b.deathReason).toBe("shot");
+    expect(a.alive).toBe(true);
+    expect(a.kills).toBe(1);
+  });
+
+  it("spawn grace blocks a bolt", () => {
+    const cfg = makeConfig({ botTarget: 0, foodTarget: 0, spawnGraceSeconds: 0 });
+    const arena = createArena(cfg, "comecando", 3);
+    const rng = new Rng(arena.rngState);
+    const a = createSnake(arena, { id: "a", name: "A", isBot: false }, rng);
+    const b = createSnake(arena, { id: "b", name: "B", isBot: false }, rng);
+    arena.snakes.push(a, b);
+    for (const s of [a, b]) s.speed = 0;
+    a.headX = 1000;
+    a.headY = 1000;
+    a.heading = 0;
+    b.headX = 1300;
+    b.headY = 1000;
+    b.spawnGrace = 5; // freshly spawned: protected
+    a.shots = 1;
+
+    stepArena(arena, DT, {}, new Set(["a"]));
+    for (let i = 0; i < 40; i++) stepArena(arena, DT, {});
+
+    expect(b.alive).toBe(true); // shielded
+    expect(a.kills).toBe(0);
+  });
+
+  it("a bolt fizzles after its range with no target", () => {
+    const arena = createArena(makeConfig({ botTarget: 0, foodTarget: 0 }), "comecando", 5);
+    const a = addHuman(arena, "a", "A");
+    a.speed = 0;
+    a.headX = 1000;
+    a.headY = 1000;
+    a.heading = 0;
+    a.shots = 1;
+
+    stepArena(arena, DT, {}, new Set(["a"]));
+    expect(arena.projectiles).toHaveLength(1);
+
+    const ticks = Math.ceil(SOLO.projectileRangeSeconds / DT) + 3;
+    for (let i = 0; i < ticks; i++) stepArena(arena, DT, {});
+    expect(arena.projectiles).toHaveLength(0); // expired by lifetime
   });
 });
 

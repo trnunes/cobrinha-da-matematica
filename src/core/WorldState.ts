@@ -15,7 +15,7 @@
 export type LevelId = "comecando" | "praticando" | "desafio";
 export type Operator = "+" | "-" | "×";
 export type WallMode = "soft" | "deadly";
-export type DeathReason = "wall" | "self" | "snake" | "quit";
+export type DeathReason = "wall" | "self" | "snake" | "quit" | "shot";
 export type ChallengePhase = "idle" | "active";
 
 export interface CollisionConfig {
@@ -66,6 +66,13 @@ export interface SimConfig {
   correctBaseScore: number;
   wrongShrinkSegments: number; // gentle penalty
 
+  // Math shooting — a correct answer earns a shot the snake can fire to kill another.
+  shotsPerCorrect: number; // ammo granted per correct answer
+  maxShots: number; // stockpile cap (can't hoard)
+  projectileSpeed: number; // px/s (well above snake speed so it catches up)
+  projectileRadius: number;
+  projectileRangeSeconds: number; // lifetime before it fizzles (range = speed × this)
+
   // Multiplayer arena
   botTarget: number; // keep at least this many snakes alive (humans + bots)
   maxSnakes: number; // hard cap on total snakes
@@ -98,6 +105,18 @@ export interface AnswerOrb extends Orb {
 /** Special food dropped by a dead snake — worth more growth than plain food. */
 export interface DeathFood extends Orb {
   growth: number;
+}
+
+/** A flying shot earned by answering a math challenge correctly. Kills on contact. */
+export interface Projectile {
+  id: number;
+  ownerId: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  ttl: number; // seconds of life left; fizzles at 0
 }
 
 export interface Challenge {
@@ -134,6 +153,7 @@ export interface SnakeState {
   alive: boolean;
   deathReason: DeathReason | null;
   spawnGrace: number; // seconds of spawn protection remaining (0 = vulnerable)
+  shots: number; // earned-by-math ammo, ready to fire
 
   // Scoring (per snake).
   score: number;
@@ -171,6 +191,8 @@ export type SimEvent =
   | { type: "challengeExpire" }
   | { type: "speedUp"; id: string; speed: number }
   | { type: "kill"; killerId: string; victimId: string; x: number; y: number }
+  | { type: "fire"; id: string; x: number; y: number; heading: number }
+  | { type: "shotHit"; shooterId: string; victimId: string; x: number; y: number }
   | { type: "dead"; id: string; reason: DeathReason; x: number; y: number };
 
 export interface ArenaState {
@@ -182,6 +204,7 @@ export interface ArenaState {
   // Plain food field + special death food.
   food: Orb[];
   deathFood: DeathFood[];
+  projectiles: Projectile[]; // math-shot bolts in flight
   nextOrbId: number;
 
   // Single shared math challenge (the question is global; orbs are per-snake).

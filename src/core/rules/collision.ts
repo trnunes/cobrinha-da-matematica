@@ -9,7 +9,7 @@
  * All pure geometry → deterministic.
  */
 
-import type { ArenaState, DeathFood, Orb, SimConfig, SnakeState } from "../WorldState";
+import type { ArenaState, DeathFood, Orb, Projectile, SimConfig, SnakeState } from "../WorldState";
 
 /** Clamp a head inside the world (soft walls). Returns true if it touched. */
 export function clampSoftWalls(snake: SnakeState, cfg: SimConfig): boolean {
@@ -97,6 +97,28 @@ export function findEatenAnswer(snake: SnakeState): number {
     if (dx * dx + dy * dy <= rr * rr) return i;
   }
   return -1;
+}
+
+/**
+ * True if a projectile overlaps any part of `snake` (head or body). A bolt is a
+ * point with a radius; we test the head and each body segment against the combined
+ * radius, with the same quick-reject as head-vs-body.
+ */
+export function projectileHitsSnake(p: Projectile, snake: SnakeState, cfg: SimConfig): boolean {
+  const rr = p.radius + snake.snakeRadius;
+  const rr2 = rr * rr;
+  const dxh = snake.headX - p.x;
+  const dyh = snake.headY - p.y;
+  if (dxh * dxh + dyh * dyh <= rr2) return true;
+  const bodyLen = snake.segmentCount * cfg.segmentSpacing + rr;
+  if (dxh * dxh + dyh * dyh > bodyLen * bodyLen) return false;
+  const segs = snake.segments;
+  for (let i = 1; i < segs.length; i++) {
+    const dx = segs[i].x - p.x;
+    const dy = segs[i].y - p.y;
+    if (dx * dx + dy * dy <= rr2) return true;
+  }
+  return false;
 }
 
 export interface SnakeKill {

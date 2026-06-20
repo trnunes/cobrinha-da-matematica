@@ -74,6 +74,10 @@ export class LocalTransport implements Transport {
     this.arena.setSteer(this.selfId, angle);
   }
 
+  fire(): void {
+    this.arena.requestFire(this.selfId);
+  }
+
   respawn(): void {
     this.arena.removeSnake(this.selfId);
     this.arena.addHuman(this.selfId, this.playerName);

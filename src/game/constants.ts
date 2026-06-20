@@ -58,6 +58,8 @@ export const TEXTURE = {
   star: "star",
   pause: "pause",
   touchRing: "touch-ring",
+  projectile: "projectile",
+  fireButton: "fire-button",
 } as const;
 
 /** Distinct snake colours (head + body tint), one per colorIndex (mod length). */
@@ -83,6 +85,7 @@ export const DEPTH = {
   snakeEyes: 61,
   selfRing: 19,
   nameTag: 62,
+  projectile: 66, // bolts fly above snakes
   touchRing: 70,
   particle: 80,
   floatingText: 90,
@@ -161,6 +164,16 @@ export const WRONG_SHRINK_SEGMENTS = 1;
 // snake gets a moment to find its footing (and answer) before a big one strikes.
 export const SPAWN_GRACE_SECONDS = 3;
 
+// Math shooting — answering correctly earns a "shot" you can fire to kill another
+// snake. This makes the combat the kids love a REWARD for doing math (and a great
+// equalizer: a small snake that answers can take down a big hunter). The bolt is
+// much faster than a snake so a well-aimed shot connects.
+export const SHOTS_PER_CORRECT = 1;
+export const MAX_SHOTS = 3; // stockpile cap — earn, then spend
+export const PROJECTILE_SPEED = 520; // px/s
+export const PROJECTILE_RADIUS = 9;
+export const PROJECTILE_RANGE_SECONDS = 1.1; // ~570px of reach before it fizzles
+
 // Multiplayer arena
 export const BOT_TARGET = 10; // keep ~this many snakes alive (humans + bots)
 export const MAX_SNAKES = 24; // hard cap on total snakes in the arena
@@ -211,6 +224,11 @@ export function makeSimConfig(collision: CollisionConfig, answerRadius: number):
     correctBoostSegments: CORRECT_BOOST_SEGMENTS,
     correctBaseScore: CORRECT_BASE_SCORE,
     wrongShrinkSegments: WRONG_SHRINK_SEGMENTS,
+    shotsPerCorrect: SHOTS_PER_CORRECT,
+    maxShots: MAX_SHOTS,
+    projectileSpeed: PROJECTILE_SPEED,
+    projectileRadius: PROJECTILE_RADIUS,
+    projectileRangeSeconds: PROJECTILE_RANGE_SECONDS,
     botTarget: BOT_TARGET,
     maxSnakes: MAX_SNAKES,
     aoiRadius: AOI_RADIUS,

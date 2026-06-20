@@ -30,6 +30,7 @@ import { InputSystem } from "../systems/InputSystem";
 import { LocalProgress } from "../systems/LocalProgress";
 import { SnakesView } from "../entities/SnakeView";
 import { FoodLayer } from "../entities/FoodLayer";
+import { ProjectileLayer } from "../entities/ProjectileLayer";
 import { AnswerBubbleView } from "../entities/AnswerBubbleView";
 import { FloatingTextPool } from "../entities/FloatingText";
 import { ParticleBurst } from "../entities/ParticleBurst";
@@ -51,6 +52,7 @@ export class GameScene extends Phaser.Scene {
   private snakes!: SnakesView;
   private food!: FoodLayer;
   private deathFood!: FoodLayer;
+  private projectiles!: ProjectileLayer;
   private answers: AnswerBubbleView[] = [];
   private floating!: FloatingTextPool;
   private particles!: ParticleBurst;
@@ -67,6 +69,9 @@ export class GameScene extends Phaser.Scene {
   private timerTrack!: Phaser.GameObjects.Rectangle;
   private timerFill!: Phaser.GameObjects.Rectangle;
   private pauseButton!: Phaser.GameObjects.Image;
+  private fireButton!: Phaser.GameObjects.Image;
+  private ammoText!: Phaser.GameObjects.Text;
+  private lastShots = 0;
 
   private panelBackdrop!: Phaser.GameObjects.Rectangle;
   private panelTitle!: Phaser.GameObjects.Text;
@@ -104,6 +109,7 @@ export class GameScene extends Phaser.Scene {
     this.finished = false;
     this.ready = false;
     this.lastMultiplier = 1;
+    this.lastShots = 0;
     this.prev = null;
     this.curr = null;
     this.interpMs = 0;
@@ -126,11 +132,13 @@ export class GameScene extends Phaser.Scene {
       .setDepth(DEPTH.overlay);
 
     this.buildHud();
+    this.buildFireControl();
     this.buildPausePanel();
     this.inputSystem = new InputSystem(this);
 
     this.input.keyboard?.on("keydown-P", () => this.toggleUserPause());
     this.input.keyboard?.on("keydown-ESC", () => this.toggleUserPause());
+    this.input.keyboard?.on("keydown-SPACE", () => this.tryFire());
     document.addEventListener("visibilitychange", this.onVisibility);
     window.addEventListener("blur", this.onWindowBlur);
     this.scale.on(Phaser.Scale.Events.RESIZE, this.relayout, this);
@@ -178,6 +186,7 @@ export class GameScene extends Phaser.Scene {
       sizeScale: 2.6,
       depth: DEPTH.deathFood,
     });
+    this.projectiles = new ProjectileLayer(this);
     this.answers = Array.from(
       { length: info.config.answerCount },
       () => new AnswerBubbleView(this),
@@ -216,6 +225,7 @@ export class GameScene extends Phaser.Scene {
     this.food.render(this.curr.food, view);
     this.deathFood.render(this.curr.deathFood, view);
     this.snakes.render(alpha, view);
+    this.projectiles.render(this.curr.projectiles, view);
     for (let i = 0; i < this.answers.length; i++) this.answers[i].update(this.curr.answers[i]);
 
     this.updateHud();
@@ -284,6 +294,20 @@ export class GameScene extends Phaser.Scene {
             this.floating.spawn(event.x, event.y - 20, "Comeu!", PALETTE.warn, 30);
           }
           this.particles.burst(event.x, event.y, PALETTE.danger);
+          break;
+        }
+        case "fire": {
+          // Muzzle flash just ahead of the shooter's head.
+          const mx = event.x + Math.cos(event.heading) * 22;
+          const my = event.y + Math.sin(event.heading) * 22;
+          this.particles.burst(mx, my, PALETTE.sparkle);
+          break;
+        }
+        case "shotHit": {
+          this.particles.burst(event.x, event.y, PALETTE.danger);
+          if (event.shooterId === this.selfId) {
+            this.floating.spawn(event.x, event.y - 20, "Acertou!", PALETTE.warn, 32);
+          }
           break;
         }
         case "challengeStart":
@@ -399,6 +423,42 @@ export class GameScene extends Phaser.Scene {
     this.pauseButton.on("pointerup", () => this.toggleUserPause());
   }
 
+  /**
+   * The FIRE control: a big, thumb-reachable button (bottom corner) plus an ammo
+   * count above it. On phones the left thumb drags to steer and the right thumb
+   * taps FIRE; the InputSystem exclusion rect (set in relayout) keeps a press here
+   * from also steering. Desktop adds the spacebar.
+   */
+  private buildFireControl(): void {
+    const size = this.isPhone ? 104 : 88;
+    this.fireButton = this.add
+      .image(0, 0, TEXTURE.fireButton)
+      .setDisplaySize(size, size)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.pauseButton)
+      .setAlpha(0.4)
+      .setInteractive({ useHandCursor: true });
+    this.fireButton.on("pointerup", () => this.tryFire());
+
+    this.ammoText = addText(this, 0, 0, "", this.isPhone ? 26 : 22, PALETTE.danger)
+      .setOrigin(0.5, 1)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.pauseButton);
+  }
+
+  /** Spend a shot if we have one; otherwise nudge the ammo label to teach the rule. */
+  private tryFire(): void {
+    if (!this.ready || this.isPaused() || this.finished) return;
+    const shots = this.curr?.me?.shots ?? 0;
+    if (shots <= 0) {
+      this.tweens.killTweensOf(this.ammoText);
+      this.ammoText.setScale(1);
+      this.tweens.add({ targets: this.ammoText, scale: 1.25, yoyo: true, duration: 110 });
+      return;
+    }
+    this.transport.fire();
+  }
+
   private updateHud(): void {
     if (!this.curr) return;
     const w = this.curr;
@@ -431,6 +491,17 @@ export class GameScene extends Phaser.Scene {
       const ratio = clamp(w.challenge.timer / w.challenge.timeout, 0, 1);
       this.timerFill.width = 260 * ratio;
     }
+
+    const shots = me?.shots ?? 0;
+    this.ammoText.setText(shots > 0 ? `✦ ${shots}` : "");
+    this.fireButton.setAlpha(shots > 0 ? 1 : 0.4);
+    if (shots > this.lastShots) {
+      // Earned a shot — pop the ammo label so the reward is felt.
+      this.tweens.killTweensOf(this.ammoText);
+      this.ammoText.setScale(1);
+      this.tweens.add({ targets: this.ammoText, scale: 1.4, yoyo: true, duration: 150, ease: "Back.out" });
+    }
+    this.lastShots = shots;
   }
 
   private formatLeaderboard(w: ClientSnapshot): string {
@@ -509,6 +580,16 @@ export class GameScene extends Phaser.Scene {
     this.timerFill.setPosition(w / 2 - 130, 78);
     this.pauseButton.setPosition(w - 44, 44);
 
+    // FIRE button in the bottom corner, within thumb reach; ammo count above it.
+    const fbW = this.fireButton.displayWidth;
+    const fbH = this.fireButton.displayHeight;
+    const fx = w - fbW / 2 - (this.isPhone ? 22 : 28);
+    const fy = h - fbH / 2 - (this.isPhone ? 30 : 28);
+    this.fireButton.setPosition(fx, fy);
+    this.ammoText.setPosition(fx, fy - fbH / 2 - 6);
+    // Keep a press on the FIRE button (with a little margin) from also steering.
+    this.inputSystem?.setExclusionRect(fx - fbW / 2 - 10, fy - fbH / 2 - 10, fbW + 20, fbH + 20);
+
     this.panelBackdrop.setSize(w, h);
     this.panelTitle.setPosition(w / 2, h / 2 - 120);
     this.btnResume.container.setPosition(w / 2, h / 2 - 24);
@@ -565,6 +646,7 @@ export class GameScene extends Phaser.Scene {
     this.snakes?.destroy();
     this.food?.destroy();
     this.deathFood?.destroy();
+    this.projectiles?.destroy();
     for (const a of this.answers) a.destroy();
     this.floating?.destroy();
     this.particles?.destroy();

@@ -71,6 +71,7 @@ export function resolveAnswer(arena: ArenaState, snake: SnakeState, index: numbe
     const gained = cfg.correctBaseScore * snake.multiplier;
     snake.score += gained;
     snake.segmentCount += cfg.correctBoostSegments;
+    snake.shots = Math.min(cfg.maxShots, snake.shots + cfg.shotsPerCorrect);
 
     if (snake.correct % cfg.speedIncreaseEvery === 0) {
       const next = Math.min(snake.maxSpeed, snake.speed + cfg.speedIncreaseAmount);

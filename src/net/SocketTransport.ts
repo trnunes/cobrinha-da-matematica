@@ -69,6 +69,11 @@ export class SocketTransport implements Transport {
     this.pendingSteer = null;
   }
 
+  fire(): void {
+    if (this.paused) return;
+    this.send({ t: "fire" });
+  }
+
   setPaused(paused: boolean): void {
     this.paused = paused;
   }

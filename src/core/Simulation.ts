@@ -10,8 +10,15 @@
  */
 
 import { Rng } from "./rng";
-import type { SteerInputs } from "./commands";
-import type { ArenaState, DeathReason, LevelId, SimConfig, SnakeState } from "./WorldState";
+import type { SteerInputs, FireInputs } from "./commands";
+import type {
+  ArenaState,
+  DeathReason,
+  LevelId,
+  Projectile,
+  SimConfig,
+  SnakeState,
+} from "./WorldState";
 import { advanceSnake, pushTrail, recomputeSegments, seedTrail } from "./rules/movement";
 import {
   findEatenAnswer,
@@ -19,6 +26,7 @@ import {
   findEatenOrb,
   handleWalls,
   isSelfHit,
+  projectileHitsSnake,
   resolveSnakeCollisions,
 } from "./rules/collision";
 import { ensureFood, scatterDeathFood, spawnAnswersForSnake } from "./rules/spawning";
@@ -49,6 +57,7 @@ export function createArena(config: SimConfig, level: LevelId, seed: number): Ar
     snakes: [],
     food: [],
     deathFood: [],
+    projectiles: [],
     nextOrbId: 1,
     challenge: null,
     challengePhase: "idle",
@@ -149,6 +158,7 @@ export function createSnake(
     alive: true,
     deathReason: null,
     spawnGrace: cfg.spawnGraceSeconds,
+    shots: 0,
     score: 0,
     streak: 0,
     bestStreak: 0,
@@ -190,6 +200,65 @@ function die(arena: ArenaState, snake: SnakeState, reason: DeathReason, rng: Rng
   snake.deathReason = reason;
   scatterDeathFood(arena, snake, rng);
   arena.events.push({ type: "dead", id: snake.id, reason, x: snake.headX, y: snake.headY });
+}
+
+/** Spend one shot: launch a bolt from the head along the snake's heading. */
+function fireShot(arena: ArenaState, snake: SnakeState): void {
+  if (!snake.alive || snake.shots <= 0) return;
+  const cfg = arena.config;
+  snake.shots--;
+  const dirX = Math.cos(snake.heading);
+  const dirY = Math.sin(snake.heading);
+  const offset = snake.snakeRadius + cfg.projectileRadius + 2; // clear of own head
+  arena.projectiles.push({
+    id: arena.nextOrbId++,
+    ownerId: snake.id,
+    x: snake.headX + dirX * offset,
+    y: snake.headY + dirY * offset,
+    vx: dirX * cfg.projectileSpeed,
+    vy: dirY * cfg.projectileSpeed,
+    radius: cfg.projectileRadius,
+    ttl: cfg.projectileRangeSeconds,
+  });
+  arena.events.push({
+    type: "fire",
+    id: snake.id,
+    x: snake.headX,
+    y: snake.headY,
+    heading: snake.heading,
+  });
+}
+
+/**
+ * Advance every bolt, expire it on lifetime/leaving the world, and kill the first
+ * snake it hits (never its owner, never a spawn-protected snake). The owner gets
+ * the kill credit; the victim dies like any other death (scatters death-food).
+ */
+function updateProjectiles(arena: ArenaState, dt: number, rng: Rng): void {
+  const cfg = arena.config;
+  const live: Projectile[] = [];
+  for (const p of arena.projectiles) {
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.ttl -= dt;
+    if (p.ttl <= 0 || p.x < 0 || p.y < 0 || p.x > cfg.worldWidth || p.y > cfg.worldHeight) {
+      continue; // fizzled
+    }
+
+    let hit = false;
+    for (const s of arena.snakes) {
+      if (!s.alive || s.id === p.ownerId || s.spawnGrace > 0) continue;
+      if (!projectileHitsSnake(p, s, cfg)) continue;
+      const owner = arena.snakes.find((o) => o.id === p.ownerId);
+      if (owner && owner.alive) owner.kills++;
+      arena.events.push({ type: "shotHit", shooterId: p.ownerId, victimId: s.id, x: p.x, y: p.y });
+      die(arena, s, "shot", rng);
+      hit = true;
+      break;
+    }
+    if (!hit) live.push(p);
+  }
+  arena.projectiles = live;
 }
 
 /** Force one snake's run to end (e.g. a human tapped "Terminar"). */
@@ -236,7 +305,12 @@ function manageBots(arena: ArenaState, rng: Rng): void {
   }
 }
 
-export function stepArena(arena: ArenaState, dt: number, steers: SteerInputs): void {
+export function stepArena(
+  arena: ArenaState,
+  dt: number,
+  steers: SteerInputs,
+  fires: FireInputs = new Set(),
+): void {
   arena.events = [];
   const rng = new Rng(arena.rngState);
 
@@ -248,6 +322,12 @@ export function stepArena(arena: ArenaState, dt: number, steers: SteerInputs): v
   }
 
   const cfg = arena.config;
+
+  // 1b. Fire intents: spend a shot (if any) and launch a bolt along the heading.
+  for (const id of fires) {
+    const snake = arena.snakes.find((s) => s.id === id);
+    if (snake) fireShot(arena, snake);
+  }
 
   // 2. Move every living snake; resolve walls + self-collision per snake.
   for (const snake of arena.snakes) {
@@ -278,6 +358,9 @@ export function stepArena(arena: ArenaState, dt: number, steers: SteerInputs): v
     }
     die(arena, kill.victim, "snake", rng);
   }
+
+  // 3b. Bolts: advance, expire, and resolve shot kills.
+  updateProjectiles(arena, dt, rng);
 
   // 4. Eating: plain food, death-food, and (during a challenge) answer orbs.
   for (const snake of arena.snakes) {
@@ -334,6 +417,7 @@ export function stepArena(arena: ArenaState, dt: number, steers: SteerInputs): v
 export class Arena {
   state: ArenaState;
   private steers: SteerInputs = {};
+  private fires = new Set<string>(); // snake ids that requested a shot this tick
 
   constructor(config: SimConfig, level: LevelId, seed: number) {
     this.state = createArena(config, level, seed);
@@ -346,10 +430,16 @@ export class Arena {
   removeSnake(id: string): void {
     removeSnake(this.state, id);
     delete this.steers[id];
+    this.fires.delete(id);
   }
 
   setSteer(id: string, angle: number): void {
     this.steers[id] = angle;
+  }
+
+  /** Queue a shot for the next step (edge-triggered: one press = one bolt). */
+  requestFire(id: string): void {
+    this.fires.add(id);
   }
 
   quit(id: string): void {
@@ -357,7 +447,8 @@ export class Arena {
   }
 
   step(dt: number): void {
-    stepArena(this.state, dt, this.steers);
+    stepArena(this.state, dt, this.steers, this.fires);
+    this.fires.clear();
   }
 
   snapshot(): ArenaState {

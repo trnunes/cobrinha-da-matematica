@@ -46,6 +46,14 @@ export interface NetOrb {
   c: number;
 }
 
+/** Compact bolt in flight: position + owner colour (for tint). */
+export interface NetProjectile {
+  id: number;
+  x: number;
+  y: number;
+  c: number; // owner snake colorIndex
+}
+
 export interface SelfStats {
   id: string;
   score: number;
@@ -56,6 +64,7 @@ export interface SelfStats {
   attempts: number;
   bestStreak: number;
   kills: number;
+  shots: number; // ammo earned by answering, ready to fire
   alive: boolean;
   deathReason: DeathReason | null;
 }
@@ -90,6 +99,7 @@ export interface ClientSnapshot {
   snakes: NetSnake[]; // self + AOI-visible others (head only)
   food: NetOrb[]; // AOI-visible plain food
   deathFood: NetOrb[]; // AOI-visible death-food
+  projectiles: NetProjectile[]; // AOI-visible bolts in flight
   events: SimEvent[]; // global + nearby events, for FX
   leaderboard: LeaderRow[];
 }
@@ -99,6 +109,7 @@ export interface ClientSnapshot {
 export type ClientMessage =
   | { t: "join"; name: string }
   | { t: "steer"; angle: number }
+  | { t: "fire" }
   | { t: "respawn" }
   | { t: "quit" };
 
@@ -159,6 +170,13 @@ export function arenaView(
     }
   }
 
+  const projectiles: NetProjectile[] = [];
+  for (const p of arena.projectiles) {
+    if (!near(p.x, p.y, cx, cy, r2)) continue;
+    const owner = arena.snakes.find((s) => s.id === p.ownerId);
+    projectiles.push({ id: p.id, x: p.x, y: p.y, c: owner?.colorIndex ?? 0 });
+  }
+
   // Events: keep global (coordless) ones and those about self or near the view.
   const events: SimEvent[] = [];
   for (const e of arena.events) {
@@ -166,7 +184,9 @@ export function arenaView(
       const isSelf = "id" in e && e.id === selfId;
       const isSelfKill =
         e.type === "kill" && (e.killerId === selfId || e.victimId === selfId);
-      if (isSelf || isSelfKill || near(e.x, e.y, cx, cy, r2)) events.push(e);
+      const isSelfShot =
+        e.type === "shotHit" && (e.shooterId === selfId || e.victimId === selfId);
+      if (isSelf || isSelfKill || isSelfShot || near(e.x, e.y, cx, cy, r2)) events.push(e);
     } else {
       events.push(e);
     }
@@ -207,6 +227,7 @@ export function arenaView(
           attempts: self.attempts,
           bestStreak: self.bestStreak,
           kills: self.kills,
+          shots: self.shots,
           alive: self.alive,
           deathReason: self.deathReason,
         }
@@ -222,6 +243,7 @@ export function arenaView(
     snakes,
     food,
     deathFood,
+    projectiles,
     events,
     leaderboard,
   };

@@ -27,6 +27,8 @@ export class InputSystem {
   private screenX = 0;
   private screenY = 0;
   private lastAngle = -Math.PI / 2;
+  /** Screen rect (e.g. the FIRE button) where a press must NOT start a steer. */
+  private exclusion: Phaser.Geom.Rectangle | null = null;
 
   constructor(private scene: Phaser.Scene) {
     const kb = scene.input.keyboard;
@@ -48,10 +50,18 @@ export class InputSystem {
   }
 
   private onPointerDown(pointer: Phaser.Input.Pointer): void {
-    // Ignore drags that start in the HUD band (so tapping pause doesn't steer).
+    // Ignore drags that start in the HUD band (so tapping pause doesn't steer)
+    // or on the FIRE button (so the shooting thumb doesn't also steer).
     if (pointer.y < HUD_HEIGHT) return;
+    if (this.exclusion?.contains(pointer.x, pointer.y)) return;
     this.dragging = true;
     this.store(pointer);
+  }
+
+  /** Mark a screen rect (the FIRE button) as off-limits for steering. */
+  setExclusionRect(x: number, y: number, w: number, h: number): void {
+    if (!this.exclusion) this.exclusion = new Phaser.Geom.Rectangle(x, y, w, h);
+    else this.exclusion.setTo(x, y, w, h);
   }
 
   private onPointerMove(pointer: Phaser.Input.Pointer): void {

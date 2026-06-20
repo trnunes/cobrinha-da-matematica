@@ -64,6 +64,9 @@ export default class ArenaServer implements Party.Server {
       case "steer":
         if (Number.isFinite(msg.angle)) this.arena.setSteer(sender.id, msg.angle);
         break;
+      case "fire":
+        this.arena.requestFire(sender.id);
+        break;
       case "respawn":
         this.arena.removeSnake(sender.id);
         this.arena.addHuman(sender.id, displayName(this.arena, sender.id));
