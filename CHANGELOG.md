@@ -29,6 +29,13 @@ what a shared mixed-age arena needs. (Idea by a 4-year-old playtester.)
 - **Armor visual**: a spinning cyan force-field ring around any spawn-protected ("armored")
   snake's head, so it's clear who can't be killed right now (`NetSnake.shielded`,
   `TEXTURE.shield`, drawn in `SnakesView`).
+
+### Fixed
+
+- **Couldn't shoot on a phone.** Phaser defaults to a single touch pointer, so the second
+  thumb tapping FIRE while the first was steering was silently dropped. Enabled multitouch
+  (`input.activePointers: 3`) and made `InputSystem` track its own steering pointer, so one
+  thumb steers and the other fires — and lifting the FIRE thumb no longer cancels the steer.
 - **Projectiles in the deterministic core** (`WorldState.Projectile`, `ArenaState.projectiles`):
   `stepArena` launches a bolt along the heading on a fire intent, advances it, expires it on
   lifetime/leaving the world, and kills the first snake it hits — never the owner, never a

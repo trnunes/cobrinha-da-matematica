@@ -22,6 +22,8 @@ export class InputSystem {
   private wasd?: Record<"up" | "down" | "left" | "right", Phaser.Input.Keyboard.Key>;
 
   private dragging = false;
+  /** Which touch/mouse pointer currently owns steering (multitouch-safe). */
+  private pointerId: number | null = null;
   private worldX = 0;
   private worldY = 0;
   private screenX = 0;
@@ -54,6 +56,10 @@ export class InputSystem {
     // or on the FIRE button (so the shooting thumb doesn't also steer).
     if (pointer.y < HUD_HEIGHT) return;
     if (this.exclusion?.contains(pointer.x, pointer.y)) return;
+    // The first finger in the play area owns steering; a second finger (tapping
+    // FIRE) is left for the button and can't hijack the steer.
+    if (this.pointerId !== null && this.pointerId !== pointer.id) return;
+    this.pointerId = pointer.id;
     this.dragging = true;
     this.store(pointer);
   }
@@ -65,11 +71,15 @@ export class InputSystem {
   }
 
   private onPointerMove(pointer: Phaser.Input.Pointer): void {
-    if (this.dragging) this.store(pointer);
+    if (this.dragging && pointer.id === this.pointerId) this.store(pointer);
   }
 
-  private onPointerUp(): void {
+  private onPointerUp(pointer: Phaser.Input.Pointer): void {
+    // Only the steering finger lifting ends the steer — lifting the FIRE thumb
+    // (a different pointer) must not stop the snake from turning.
+    if (pointer.id !== this.pointerId) return;
     this.dragging = false;
+    this.pointerId = null;
   }
 
   private store(pointer: Phaser.Input.Pointer): void {

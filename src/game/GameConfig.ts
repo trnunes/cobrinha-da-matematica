@@ -21,6 +21,10 @@ export function createGameConfig(parent: string): Phaser.Types.Core.GameConfig {
       width: typeof window !== "undefined" ? window.innerWidth : 960,
       height: typeof window !== "undefined" ? window.innerHeight : 640,
     },
+    // Enable multitouch: one thumb steers (drag) while the other taps FIRE.
+    // Phaser defaults to a single touch pointer, which silently drops the
+    // second finger — so on a phone you could never shoot while steering.
+    input: { activePointers: 3 },
     render: {
       antialias: true,
       powerPreference: "high-performance",
