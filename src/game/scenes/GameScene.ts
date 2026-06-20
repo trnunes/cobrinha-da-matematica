@@ -27,6 +27,7 @@ import { addText } from "../ui/TextStyles";
 import { createButton, type Button } from "../ui/ButtonFactory";
 import { detectLayout } from "../systems/ResponsiveLayoutSystem";
 import { InputSystem } from "../systems/InputSystem";
+import { Sfx } from "../systems/Sfx";
 import { LocalProgress } from "../systems/LocalProgress";
 import { SnakesView } from "../entities/SnakeView";
 import { FoodLayer } from "../entities/FoodLayer";
@@ -47,6 +48,7 @@ export class GameScene extends Phaser.Scene {
 
   private transport!: Transport;
   private inputSystem!: InputSystem;
+  private sfx = new Sfx();
   private selfId = "";
 
   private snakes!: SnakesView;
@@ -301,6 +303,7 @@ export class GameScene extends Phaser.Scene {
           const mx = event.x + Math.cos(event.heading) * 22;
           const my = event.y + Math.sin(event.heading) * 22;
           this.particles.burst(mx, my, PALETTE.sparkle);
+          if (event.id === this.selfId) this.sfx.fire();
           break;
         }
         case "shotHit": {
@@ -308,6 +311,7 @@ export class GameScene extends Phaser.Scene {
           if (event.shooterId === this.selfId) {
             this.floating.spawn(event.x, event.y - 20, "Acertou!", PALETTE.warn, 32);
           }
+          if (event.shooterId === this.selfId || event.victimId === this.selfId) this.sfx.hit();
           break;
         }
         case "challengeStart":
@@ -496,10 +500,11 @@ export class GameScene extends Phaser.Scene {
     this.ammoText.setText(shots > 0 ? `✦ ${shots}` : "");
     this.fireButton.setAlpha(shots > 0 ? 1 : 0.4);
     if (shots > this.lastShots) {
-      // Earned a shot — pop the ammo label so the reward is felt.
+      // Earned a shot — pop the ammo label and chime so the reward is felt.
       this.tweens.killTweensOf(this.ammoText);
       this.ammoText.setScale(1);
       this.tweens.add({ targets: this.ammoText, scale: 1.4, yoyo: true, duration: 150, ease: "Back.out" });
+      this.sfx.earn();
     }
     this.lastShots = shots;
   }
@@ -650,5 +655,6 @@ export class GameScene extends Phaser.Scene {
     for (const a of this.answers) a.destroy();
     this.floating?.destroy();
     this.particles?.destroy();
+    this.sfx.close();
   }
 }

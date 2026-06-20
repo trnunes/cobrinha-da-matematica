@@ -60,6 +60,7 @@ export const TEXTURE = {
   touchRing: "touch-ring",
   projectile: "projectile",
   fireButton: "fire-button",
+  shield: "shield",
 } as const;
 
 /** Distinct snake colours (head + body tint), one per colorIndex (mod length). */
@@ -85,6 +86,7 @@ export const DEPTH = {
   snakeEyes: 61,
   selfRing: 19,
   nameTag: 62,
+  shield: 63, // armor ring drawn on top of a protected head
   projectile: 66, // bolts fly above snakes
   touchRing: 70,
   particle: 80,

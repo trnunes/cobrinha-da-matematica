@@ -11,10 +11,24 @@ challenge correctly earns a **shot** you can fire to kill another snake. It's al
 **equalizer** — a small snake that answers can take down a big hunter — which is exactly
 what a shared mixed-age arena needs. (Idea by a 4-year-old playtester.)
 
+### Changed
+
+- **No more eating on collision.** Snake-vs-snake is now classic-slither: the snake that
+  **rams** another dies (head→body kills the rammer; head→head, both die). Size is
+  irrelevant — you can't swallow a smaller snake just for being bigger. Combat power comes
+  only from shooting. (`rules/collision.resolveSnakeCollisions`; a collision has no
+  beneficiary, so `kills` now counts only shots landed.)
+
 ### Added
 
 - **Shots earned by answering** (`SnakeState.shots`, capped at `MAX_SHOTS`): each correct
   answer grants `SHOTS_PER_CORRECT` ammo (`rules/challenge.ts`).
+- **Sound** (`systems/Sfx.ts`): synthesized via Web Audio (no files) — a "pew" on fire, an
+  impact on hit (yours or when you're hit), and a two-note chime when a correct answer earns
+  a shot. Degrades to silent if Web Audio is unavailable.
+- **Armor visual**: a spinning cyan force-field ring around any spawn-protected ("armored")
+  snake's head, so it's clear who can't be killed right now (`NetSnake.shielded`,
+  `TEXTURE.shield`, drawn in `SnakesView`).
 - **Projectiles in the deterministic core** (`WorldState.Projectile`, `ArenaState.projectiles`):
   `stepArena` launches a bolt along the heading on a fire intent, advances it, expires it on
   lifetime/leaving the world, and kills the first snake it hits — never the owner, never a

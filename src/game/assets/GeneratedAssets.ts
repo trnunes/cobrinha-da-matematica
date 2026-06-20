@@ -361,6 +361,44 @@ function drawFireButton(ctx: Ctx, w: number, h: number): void {
   ctx.fill();
 }
 
+/** Force-field ring drawn around a spawn-protected ("armored") snake's head. */
+function drawShield(ctx: Ctx, w: number, h: number): void {
+  const cx = w / 2;
+  const cy = h / 2;
+  const r = w / 2 - 4;
+  // soft cyan glow
+  const glow = ctx.createRadialGradient(cx, cy, r * 0.5, cx, cy, r);
+  glow.addColorStop(0, rgba(0x7dd3fc, 0));
+  glow.addColorStop(0.75, rgba(0x38bdf8, 0.28));
+  glow.addColorStop(1, rgba(0x7dd3fc, 0));
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  // bright white ring + cyan inner ring
+  ctx.strokeStyle = rgba(0xffffff, 0.92);
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r - 3, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = rgba(0x38bdf8, 0.95);
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r - 3, 0, Math.PI * 2);
+  ctx.stroke();
+  // hex-style dashes for a "force field" feel
+  ctx.strokeStyle = rgba(0xffffff, 0.7);
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
+  for (let i = 0; i < 8; i++) {
+    const a0 = (i / 8) * Math.PI * 2 + 0.12;
+    const a1 = a0 + 0.42;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - 1, a0, a1);
+    ctx.stroke();
+  }
+}
+
 function drawParticle(ctx: Ctx, w: number, h: number): void {
   const cx = w / 2;
   const cy = h / 2;
@@ -445,6 +483,7 @@ export function generateAllTextures(scene: Phaser.Scene): void {
   });
   canvasTexture(scene, TEXTURE.particle, 16, 16, drawParticle);
   canvasTexture(scene, TEXTURE.projectile, 32, 32, drawProjectile);
+  canvasTexture(scene, TEXTURE.shield, 96, 96, drawShield);
   canvasTexture(scene, TEXTURE.star, 64, 64, drawStar);
   canvasTexture(scene, TEXTURE.pause, 56, 56, drawPause);
   canvasTexture(scene, TEXTURE.touchRing, 96, 96, drawTouchRing);

@@ -35,6 +35,7 @@ export interface NetSnake {
   heading: number;
   length: number;
   radius: number;
+  shielded: boolean; // spawn-protected (armored): can't be killed right now
 }
 
 /** Compact orb (plain food or death-food). */
@@ -156,6 +157,7 @@ export function arenaView(
       heading: s.heading,
       length: s.segmentCount,
       radius: s.snakeRadius,
+      shielded: s.spawnGrace > 0,
     });
   }
 

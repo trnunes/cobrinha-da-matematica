@@ -150,20 +150,12 @@ function headHitsBody(attacker: SnakeState, target: SnakeState, cfg: SimConfig):
 }
 
 /**
- * True if two snakes are in contact in a lethal way: heads touching, or either
- * one's head overlapping the other's body.
- */
-function snakesCollide(a: SnakeState, b: SnakeState, cfg: SimConfig): boolean {
-  const rr = a.snakeRadius + b.snakeRadius;
-  if (headDist2(a, b) <= rr * rr) return true;
-  return headHitsBody(a, b, cfg) || headHitsBody(b, a, cfg);
-}
-
-/**
- * Resolve all snake-vs-snake collisions for this tick. Size decides the winner:
- * on any contact the **smaller snake dies** and feeds the bigger one (a tie kills
- * both). Pure detection — it never mutates `alive`; it returns the kills so the
- * caller scatters death-food and emits events in one place.
+ * Resolve all snake-vs-snake collisions for this tick. **No eating:** the snake
+ * that runs INTO another is the one that dies. Head→body kills the snake whose
+ * head hit the body (the rammer); head→head kills both. Size is irrelevant, so a
+ * small snake can't be swallowed just for being small — combat power comes from
+ * shooting, not from being big. Pure detection: it never mutates `alive`; the
+ * caller does the dying. `killer` is always null (a collision has no beneficiary).
  */
 export function resolveSnakeCollisions(arena: ArenaState): SnakeKill[] {
   const cfg = arena.config;
@@ -171,23 +163,25 @@ export function resolveSnakeCollisions(arena: ArenaState): SnakeKill[] {
   const kills: SnakeKill[] = [];
   const doomed = new Set<string>();
 
-  const doom = (victim: SnakeState, killer: SnakeState | null): void => {
+  const doom = (victim: SnakeState): void => {
     if (doomed.has(victim.id)) return;
     doomed.add(victim.id);
-    kills.push({ victim, killer });
+    kills.push({ victim, killer: null });
   };
 
   for (let i = 0; i < alive.length; i++) {
     for (let j = i + 1; j < alive.length; j++) {
       const a = alive[i];
       const b = alive[j];
-      if (!snakesCollide(a, b, cfg)) continue;
-      if (a.segmentCount > b.segmentCount) doom(b, a);
-      else if (b.segmentCount > a.segmentCount) doom(a, b);
-      else {
-        doom(a, null);
-        doom(b, null);
+      const rr = a.snakeRadius + b.snakeRadius;
+      if (headDist2(a, b) <= rr * rr) {
+        // Heads met: both rammed each other.
+        doom(a);
+        doom(b);
+        continue;
       }
+      if (headHitsBody(a, b, cfg)) doom(a); // a's head hit b's body → a dies
+      if (headHitsBody(b, a, cfg)) doom(b); // b's head hit a's body → b dies
     }
   }
 

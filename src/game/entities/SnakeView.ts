@@ -20,6 +20,8 @@ interface SnakeRender {
   head: Phaser.GameObjects.Image;
   eyes: Phaser.GameObjects.Image;
   halo: Phaser.GameObjects.Image | null;
+  shield: Phaser.GameObjects.Image;
+  shielded: boolean;
   label: Phaser.GameObjects.Text;
   bodies: Phaser.GameObjects.Image[];
   trail: Point[];
@@ -64,6 +66,11 @@ export class SnakesView {
       .image(0, 0, TEXTURE.snakeEyes)
       .setDepth(DEPTH.snakeEyes)
       .setDisplaySize(this.headSize, this.headSize);
+    const shield = this.scene.add
+      .image(0, 0, TEXTURE.shield)
+      .setDepth(DEPTH.shield)
+      .setDisplaySize(this.headSize * 1.5, this.headSize * 1.5)
+      .setVisible(false);
     const label = addText(this.scene, 0, 0, snake.name, 16, PALETTE.white, {
       stroke: "#0f172a",
       strokeThickness: 4,
@@ -74,6 +81,8 @@ export class SnakesView {
       head,
       eyes,
       halo: null,
+      shield,
+      shielded: false,
       label,
       bodies: [],
       trail: [],
@@ -101,6 +110,7 @@ export class SnakesView {
       r.seen = true;
       r.isSelf = snake.id === selfId;
       r.length = snake.length;
+      r.shielded = snake.shielded;
 
       // Record the head sample (skip if it barely moved, to bound the trail).
       const last = r.trail[0];
@@ -166,6 +176,14 @@ export class SnakesView {
       r.label.setPosition(head.x, head.y - this.headSize * 0.8);
       if (r.halo) r.halo.setPosition(head.x, head.y);
 
+      if (r.shielded) {
+        // Slowly spin the force-field ring so the armor reads as "active".
+        r.shield.setVisible(true).setPosition(head.x, head.y);
+        r.shield.rotation += 0.05;
+      } else if (r.shield.visible) {
+        r.shield.setVisible(false);
+      }
+
       const bodyCount = segs.length - 1;
       this.ensureBodies(r, bodyCount);
       for (let i = 1; i < segs.length; i++) {
@@ -223,6 +241,7 @@ export class SnakesView {
     r.head.destroy();
     r.eyes.destroy();
     r.halo?.destroy();
+    r.shield.destroy();
     r.label.destroy();
     for (const b of r.bodies) b.destroy();
   }

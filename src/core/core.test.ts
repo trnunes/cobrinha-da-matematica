@@ -22,6 +22,7 @@ import { generateAnswerValues, generateChallenge } from "./rules/MathChallenge";
 import { computeStars, streakMultiplier } from "./rules/scoring";
 import { isSelfHit, resolveSnakeCollisions } from "./rules/collision";
 import { resolveAnswer } from "./rules/challenge";
+import { recomputeSegments, seedTrail } from "./rules/movement";
 
 function makeConfig(over: Partial<SimConfig> = {}): SimConfig {
   return {
@@ -253,7 +254,7 @@ describe("shared math challenge", () => {
 });
 
 describe("snake-vs-snake collisions", () => {
-  it("a SMALLER snake ramming a bigger one's body dies (bigger is the killer)", () => {
+  it("a snake that rams another's body dies (no eating, size-independent)", () => {
     const arena = createArena(SOLO, "comecando", 8);
     const rng = new Rng(arena.rngState);
     const a = createSnake(arena, { id: "a", name: "A", isBot: false }, rng);
@@ -261,17 +262,17 @@ describe("snake-vs-snake collisions", () => {
     a.segmentCount = 10; // small
     b.segmentCount = 30; // big
     arena.snakes.push(a, b);
-    // Small A's head touches big B's mid-body.
+    // Small A's head rams big B's mid-body → A (the rammer) dies. No beneficiary.
     const seg = b.segments[5];
     a.headX = seg.x;
     a.headY = seg.y;
     const kills = resolveSnakeCollisions(arena);
     expect(kills).toHaveLength(1);
-    expect(kills[0].victim.id).toBe("a"); // the smaller one dies
-    expect(kills[0].killer?.id).toBe("b");
+    expect(kills[0].victim.id).toBe("a");
+    expect(kills[0].killer).toBeNull();
   });
 
-  it("a BIGGER snake hitting a smaller one's body eats it (smaller dies)", () => {
+  it("a BIGGER snake ramming a smaller one's body still dies (no eating)", () => {
     const arena = createArena(SOLO, "comecando", 8);
     const rng = new Rng(arena.rngState);
     const a = createSnake(arena, { id: "a", name: "A", isBot: false }, rng);
@@ -279,17 +280,17 @@ describe("snake-vs-snake collisions", () => {
     a.segmentCount = 30; // big
     b.segmentCount = 10; // small
     arena.snakes.push(a, b);
-    // Big A's head touches small B's mid-body.
+    // Big A's head rams small B's body → A dies anyway; being bigger earns nothing.
     const seg = b.segments[5];
     a.headX = seg.x;
     a.headY = seg.y;
     const kills = resolveSnakeCollisions(arena);
     expect(kills).toHaveLength(1);
-    expect(kills[0].victim.id).toBe("b"); // the smaller one dies
-    expect(kills[0].killer?.id).toBe("a");
+    expect(kills[0].victim.id).toBe("a"); // the rammer, not the smaller snake
+    expect(kills[0].killer).toBeNull();
   });
 
-  it("head → head: the longer snake survives, the shorter dies", () => {
+  it("head → head: both die, regardless of length", () => {
     const arena = createArena(SOLO, "comecando", 8);
     const rng = new Rng(arena.rngState);
     const a = createSnake(arena, { id: "a", name: "A", isBot: false }, rng);
@@ -300,9 +301,8 @@ describe("snake-vs-snake collisions", () => {
     b.headY = a.headY;
     arena.snakes.push(a, b);
     const kills = resolveSnakeCollisions(arena);
-    expect(kills).toHaveLength(1);
-    expect(kills[0].victim.id).toBe("b");
-    expect(kills[0].killer?.id).toBe("a");
+    expect(kills).toHaveLength(2);
+    expect(kills.every((k) => k.killer === null)).toBe(true);
   });
 
   it("head → head tie: both die", () => {
@@ -318,34 +318,56 @@ describe("snake-vs-snake collisions", () => {
     expect(kills.every((k) => k.killer === null)).toBe(true);
   });
 
-  it("spawn grace protects a fresh snake, then expires", () => {
-    // A small, just-spawned snake overlapping a bigger one: while its grace is
-    // active stepArena must not kill it; once grace lapses, the kill lands. Zero
-    // the speeds and pin the heads together so the geometry is stable each tick.
+  it("spawn grace protects a fresh snake from collisions, then expires", () => {
+    // A just-spawned snake parked against a stationary snake's body: while its
+    // grace is active stepArena must not kill it (even though its head is ramming);
+    // once grace lapses, the collision death lands. Zero the speeds + re-seed the
+    // bodies so the geometry is stable and predictable each tick.
     const cfg = makeConfig({ spawnGraceSeconds: 3, foodTarget: 0, botTarget: 0 });
     const arena = createArena(cfg, "comecando", 8);
-    const big = addHuman(arena, "big", "Big");
-    const small = addHuman(arena, "small", "Small");
-    big.segmentCount = 40; // bigger ⇒ would eat the smaller on contact
-    small.segmentCount = 8;
-    big.spawnGrace = 0; // the aggressor is already past its own grace
-    for (const s of [big, small]) {
-      s.speed = 0; // heads stay put across ticks
-      s.headX = 1000;
-      s.headY = 1000; // mid-world, clear of the deadly walls
-    }
+    const rng = new Rng(arena.rngState);
+    const wall = createSnake(arena, { id: "wall", name: "W", isBot: false }, rng);
+    const fresh = createSnake(arena, { id: "fresh", name: "F", isBot: false }, rng);
+    arena.snakes.push(wall, fresh);
 
+    // 'wall' is a long, stationary, horizontal snake.
+    wall.speed = 0;
+    wall.headX = 1000;
+    wall.headY = 1000;
+    wall.heading = 0;
+    wall.targetHeading = 0;
+    wall.segmentCount = 30;
+    wall.spawnGrace = 0;
+    seedTrail(wall, cfg);
+    recomputeSegments(wall, cfg);
+
+    // 'fresh' rams the wall's mid-body; its own body trails away (heading 0).
+    const target = wall.segments[5];
+    fresh.speed = 0;
+    fresh.heading = 0;
+    fresh.targetHeading = 0;
+    fresh.spawnGrace = 3;
+    fresh.headX = target.x;
+    fresh.headY = target.y;
+    seedTrail(fresh, cfg);
+    recomputeSegments(fresh, cfg);
+
+    const pin = (): void => {
+      const seg = wall.segments[5];
+      fresh.headX = seg.x;
+      fresh.headY = seg.y;
+    };
+
+    pin();
     stepArena(arena, DT, {});
-    expect(small.alive).toBe(true); // still protected
+    expect(fresh.alive).toBe(true); // protected
 
-    // Burn through the grace window (heads pinned together = constant head-to-head).
-    for (let i = 0; i < Math.ceil(3 / DT) + 2 && small.alive; i++) {
-      small.headX = big.headX;
-      small.headY = big.headY;
+    for (let i = 0; i < Math.ceil(3 / DT) + 2 && fresh.alive; i++) {
+      pin();
       stepArena(arena, DT, {});
     }
-    expect(small.alive).toBe(false); // grace lapsed → eaten
-    expect(big.alive).toBe(true);
+    expect(fresh.alive).toBe(false); // grace lapsed → collision kills the rammer
+    expect(wall.alive).toBe(true); // it never rammed anyone
   });
 
   it("a dead snake scatters into death-food", () => {

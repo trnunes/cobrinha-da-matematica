@@ -341,21 +341,11 @@ export function stepArena(
     else if (isSelfHit(snake, cfg)) die(arena, snake, "self", rng);
   }
 
-  // 3. Snake-vs-snake. Head→body kills the body owner; head→head, longer wins.
-  //    Spawn-protected snakes neither die nor score a kill, so a just-spawned
-  //    small snake can't be farmed before its grace runs out.
+  // 3. Snake-vs-snake. No eating: the snake that rams another dies (head→head,
+  //    both). Spawn-protected snakes can't die from a collision either, so a
+  //    just-spawned snake has a moment of safety.
   for (const kill of resolveSnakeCollisions(arena)) {
-    if (kill.victim.spawnGrace > 0 || (kill.killer && kill.killer.spawnGrace > 0)) continue;
-    if (kill.killer) {
-      kill.killer.kills++;
-      arena.events.push({
-        type: "kill",
-        killerId: kill.killer.id,
-        victimId: kill.victim.id,
-        x: kill.victim.headX,
-        y: kill.victim.headY,
-      });
-    }
+    if (kill.victim.spawnGrace > 0) continue;
     die(arena, kill.victim, "snake", rng);
   }
 
