@@ -9,6 +9,7 @@
     "dev:host": "vite --host",
     "dev:party": "partykit dev",
     "deploy:party": "partykit deploy",
+    "deploy:all": "npm run build && partykit deploy",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",

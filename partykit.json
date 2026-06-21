@@ -2,5 +2,6 @@
   "$schema": "https://www.partykit.io/schema.json",
   "name": "cobrinha-arena",
   "main": "party/arena-server.ts",
-  "compatibilityDate": "2024-11-01"
+  "compatibilityDate": "2024-11-01",
+  "serve": "dist"
 }
