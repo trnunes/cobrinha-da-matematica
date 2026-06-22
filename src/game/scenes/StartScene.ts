@@ -64,7 +64,9 @@ export class StartScene extends Phaser.Scene {
     addText(this, CX, 150, "4 anos brinca com as letras (vogais); 5+ resolve contas — na MESMA arena.", 17, PALETTE.textSoft);
 
     addText(this, CX, 206, "Quantos anos você tem?", 26, PALETTE.textDark);
-    const xs = rowX(CX, 720, AGES.length);
+    // rowX takes a center-to-center GAP, so derive it from the desired row width
+    // (otherwise extra age buttons march off-screen — that's what hid the "4").
+    const xs = rowX(CX, 760 / (AGES.length - 1), AGES.length);
     AGES.forEach((age, i) => {
       const btn = createButton(this, {
         x: xs[i],
