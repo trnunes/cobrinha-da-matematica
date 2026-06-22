@@ -59,15 +59,16 @@ export function ensureFood(arena: ArenaState, rng: Rng): void {
 /** Place this snake's answer orbs in a ring around its head (always reachable). */
 export function spawnAnswersForSnake(arena: ArenaState, snake: SnakeState, rng: Rng): void {
   const cfg = arena.config;
-  if (!arena.challenge) {
+  const challenge = snake.challenge;
+  if (!challenge) {
     snake.answers = [];
     return;
   }
 
   const labels =
-    arena.challenge.kind === "letters"
-      ? generateLetterAnswers(arena.challenge, cfg.answerCount, rng)
-      : generateAnswerValues(arena.challenge, cfg.answerCount, rng).map(String);
+    challenge.kind === "letters"
+      ? generateLetterAnswers(challenge, cfg.answerCount, rng)
+      : generateAnswerValues(challenge, cfg.answerCount, rng).map(String);
   const margin = cfg.answerRadius + 6;
   const minX = margin;
   const maxX = cfg.worldWidth - margin;
@@ -110,7 +111,7 @@ export function spawnAnswersForSnake(arena: ArenaState, snake: SnakeState, rng: 
       radius: cfg.answerRadius,
       colorIndex: i % 4,
       label: labels[i],
-      isCorrect: labels[i] === arena.challenge.answerLabel,
+      isCorrect: labels[i] === challenge.answerLabel,
     });
   }
   snake.answers = placed;

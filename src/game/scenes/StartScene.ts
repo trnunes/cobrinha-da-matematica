@@ -4,7 +4,7 @@
  * setup trivial for a kid/parent; collision rules use sensible defaults.
  */
 import Phaser from "phaser";
-import type { CollisionConfig, LevelId } from "../../core/WorldState";
+import type { ChallengeKind, CollisionConfig, LevelId } from "../../core/WorldState";
 import {
   DEFAULT_COLLISION,
   LEVELS,
@@ -21,10 +21,15 @@ import { SCENE_KEYS, type GameStartData } from "../types";
 
 const NAME_KEY = "cobrinha-player-name";
 const AGE_KEY = "cobrinha-player-age";
-const AGES = [5, 6, 7, 8, 9, 10] as const;
+const AGES = [4, 5, 6, 7, 8, 9, 10] as const;
 const DEFAULT_AGE = 7;
 
-/** Map a child's age to the appropriate math level. */
+/** Age 4 plays vowel-picture phonics; everyone older does math. */
+function ageToChallengeKind(age: number): ChallengeKind {
+  return age <= 4 ? "letters" : "math";
+}
+
+/** Map a child's age to the appropriate math level (ignored in letters mode). */
 function ageToLevel(age: number): LevelId {
   if (age <= 6) return "comecando";
   if (age <= 8) return "praticando";
@@ -55,19 +60,8 @@ export class StartScene extends Phaser.Scene {
       stroke: "#ffffff",
       strokeThickness: 6,
     });
-    addText(this, CX, 108, "Arena multiplayer — cresça comendo, acerte as contas e desvie das outras cobras!", 22, PALETTE.textSoft);
-
-    // Separate calm mode for the littlest players (ages ~4): letters, not the arena.
-    createButton(this, {
-      x: CX,
-      y: 152,
-      width: 470,
-      height: 50,
-      label: "🔤 Sons das Letras (4 anos) ▶",
-      fontSize: 24,
-      fill: PALETTE.snakeEdge,
-      onClick: () => this.startLetters(),
-    });
+    addText(this, CX, 108, "Arena multiplayer — todos juntos! Cada idade tem seu desafio.", 22, PALETTE.textSoft);
+    addText(this, CX, 150, "4 anos brinca com as letras (vogais); 5+ resolve contas — na MESMA arena.", 17, PALETTE.textSoft);
 
     addText(this, CX, 206, "Quantos anos você tem?", 26, PALETTE.textDark);
     const xs = rowX(CX, 720, AGES.length);
@@ -140,6 +134,10 @@ export class StartScene extends Phaser.Scene {
   }
 
   private refreshLevel(): void {
+    if (ageToChallengeKind(this.age) === "letters") {
+      this.levelText?.setText("Desafio: Sons das Letras (vogais) 🔤");
+      return;
+    }
     const level = ageToLevel(this.age);
     const meta = LEVELS.find((l) => l.id === level);
     this.levelText?.setText(`Matemática: ${meta?.label ?? level} (${meta?.desc ?? ""})`);
@@ -208,18 +206,7 @@ export class StartScene extends Phaser.Scene {
       collision,
       online,
       name: this.playerName,
-    };
-    this.scene.start(SCENE_KEYS.Game, data);
-  }
-
-  /** Same arena game, but the challenge is vowel-picture phonics (offline). */
-  private startLetters(): void {
-    const data: GameStartData = {
-      level: "comecando",
-      collision: DEFAULT_COLLISION,
-      online: false,
-      name: this.playerName,
-      challengeKind: "letters",
+      challengeKind: ageToChallengeKind(this.age),
     };
     this.scene.start(SCENE_KEYS.Game, data);
   }

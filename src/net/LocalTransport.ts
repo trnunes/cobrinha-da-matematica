@@ -44,7 +44,7 @@ export class LocalTransport implements Transport {
   start(name: string): void {
     this.playerName = name || "Você";
     this.selfId = "local-player";
-    this.arena.addHuman(this.selfId, this.playerName);
+    this.arena.addHuman(this.selfId, this.playerName, this.level, this.config.challengeKind);
     this.running = true;
     for (const cb of this.readyListeners) {
       cb({ selfId: this.selfId, level: this.level, config: this.config });
@@ -80,7 +80,7 @@ export class LocalTransport implements Transport {
 
   respawn(): void {
     this.arena.removeSnake(this.selfId);
-    this.arena.addHuman(this.selfId, this.playerName);
+    this.arena.addHuman(this.selfId, this.playerName, this.level, this.config.challengeKind);
     this.emit();
   }
 

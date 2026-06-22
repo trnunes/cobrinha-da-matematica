@@ -86,8 +86,8 @@ function botSteer(arena: ArenaState, snake: SnakeState, dt: number, rng: Rng): n
   const dodge = dodgeHeading(arena, snake);
   if (dodge !== null) return dodge;
 
-  // 3. During a challenge, most bots go for their correct orb (some miss).
-  if (arena.challengePhase === "active" && !snake.answered && snake.answers.length > 0) {
+  // 3. During its own challenge, most bots go for their correct orb (some miss).
+  if (snake.challengePhase === "active" && !snake.answered && snake.answers.length > 0) {
     const target = rng.bool(0.8)
       ? snake.answers.find((a) => a.isCorrect)
       : rng.pick(snake.answers);

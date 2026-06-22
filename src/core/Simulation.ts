@@ -13,6 +13,7 @@ import { Rng } from "./rng";
 import type { SteerInputs, FireInputs } from "./commands";
 import type {
   ArenaState,
+  ChallengeKind,
   DeathReason,
   LevelId,
   Projectile,
@@ -29,8 +30,8 @@ import {
   projectileHitsSnake,
   resolveSnakeCollisions,
 } from "./rules/collision";
-import { ensureFood, scatterDeathFood, spawnAnswersForSnake } from "./rules/spawning";
-import { resolveAnswer, updateChallenge } from "./rules/challenge";
+import { ensureFood, scatterDeathFood } from "./rules/spawning";
+import { resolveAnswer, updateSnakeChallenge } from "./rules/challenge";
 import { updateBots } from "./rules/bots";
 
 const SNAKE_COLORS = 8; // render maps colorIndex → palette; keep in sync loosely
@@ -59,9 +60,6 @@ export function createArena(config: SimConfig, level: LevelId, seed: number): Ar
     deathFood: [],
     projectiles: [],
     nextOrbId: 1,
-    challenge: null,
-    challengePhase: "idle",
-    challengeTimer: config.challengeFirstDelaySeconds,
     botSeq: 0,
     elapsed: 0,
     tick: 0,
@@ -133,11 +131,19 @@ function humanSpawn(arena: ArenaState, rng: Rng): Spawn {
 
 export function createSnake(
   arena: ArenaState,
-  opts: { id: string; name: string; isBot: boolean },
+  opts: {
+    id: string;
+    name: string;
+    isBot: boolean;
+    level?: LevelId;
+    challengeKind?: ChallengeKind;
+  },
   rng: Rng,
 ): SnakeState {
   const cfg = arena.config;
-  const speeds = cfg.speeds[arena.level];
+  const level = opts.level ?? arena.level;
+  const challengeKind = opts.challengeKind ?? cfg.challengeKind;
+  const speeds = cfg.speeds[level];
   const spawn = opts.isBot ? randomSpawn(arena, rng) : humanSpawn(arena, rng);
 
   const snake: SnakeState = {
@@ -166,23 +172,31 @@ export function createSnake(
     correct: 0,
     attempts: 0,
     kills: 0,
+    level,
+    challengeKind,
+    challenge: null,
+    challengePhase: "idle",
+    challengeTimer: cfg.challengeFirstDelaySeconds,
     answers: [],
-    answered: arena.challengePhase === "active" ? false : true,
+    answered: true,
     botTimer: rng.float(0, 1.5),
     botWanderHeading: spawn.heading,
   };
   seedTrail(snake, cfg);
   recomputeSegments(snake, cfg);
-
-  // Joining mid-challenge? Give the newcomer its answer ring too.
-  if (arena.challengePhase === "active") spawnAnswersForSnake(arena, snake, rng);
   return snake;
 }
 
-/** Add a human player and trim a bot so the population stays ~botTarget. */
-export function addHuman(arena: ArenaState, id: string, name: string): SnakeState {
+/** Add a human player (with its own age-appropriate challenge) and rebalance bots. */
+export function addHuman(
+  arena: ArenaState,
+  id: string,
+  name: string,
+  level: LevelId = arena.level,
+  challengeKind: ChallengeKind = arena.config.challengeKind,
+): SnakeState {
   const rng = new Rng(arena.rngState);
-  const snake = createSnake(arena, { id, name, isBot: false }, rng);
+  const snake = createSnake(arena, { id, name, isBot: false, level, challengeKind }, rng);
   arena.snakes.push(snake);
   manageBots(arena, rng);
   arena.rngState = rng.state;
@@ -375,14 +389,16 @@ export function stepArena(
       arena.events.push({ type: "food", id: snake.id, x: orb.x, y: orb.y });
     }
 
-    if (arena.challengePhase === "active" && !snake.answered) {
+    if (snake.challengePhase === "active" && !snake.answered) {
       const ansIdx = findEatenAnswer(snake);
       if (ansIdx >= 0) resolveAnswer(arena, snake, ansIdx);
     }
   }
 
-  // 5. Shared challenge clock.
-  updateChallenge(arena, dt, rng);
+  // 5. Per-snake challenge clocks (each player on their own age-appropriate cadence).
+  for (const snake of arena.snakes) {
+    if (snake.alive) updateSnakeChallenge(arena, snake, dt, rng);
+  }
 
   // 6. Housekeeping: drop dead bots, bound death-food, backfill population.
   for (let i = arena.snakes.length - 1; i >= 0; i--) {
@@ -413,8 +429,8 @@ export class Arena {
     this.state = createArena(config, level, seed);
   }
 
-  addHuman(id: string, name: string): SnakeState {
-    return addHuman(this.state, id, name);
+  addHuman(id: string, name: string, level?: LevelId, challengeKind?: ChallengeKind): SnakeState {
+    return addHuman(this.state, id, name, level, challengeKind);
   }
 
   removeSnake(id: string): void {

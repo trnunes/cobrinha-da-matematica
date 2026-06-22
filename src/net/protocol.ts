@@ -111,7 +111,7 @@ export interface ClientSnapshot {
 // ── messages ──────────────────────────────────────────────────────────────────
 
 export type ClientMessage =
-  | { t: "join"; name: string }
+  | { t: "join"; name: string; level: LevelId; challengeKind: ChallengeKind }
   | { t: "steer"; angle: number }
   | { t: "fire" }
   | { t: "respawn" }
@@ -192,7 +192,8 @@ export function arenaView(
       const isSelfShot =
         e.type === "shotHit" && (e.shooterId === selfId || e.victimId === selfId);
       if (isSelf || isSelfKill || isSelfShot || near(e.x, e.y, cx, cy, r2)) events.push(e);
-    } else {
+    } else if (!("id" in e) || e.id === selfId) {
+      // Coordless events (e.g. this snake's challengeStart/expire) go only to it.
       events.push(e);
     }
   }
@@ -238,12 +239,12 @@ export function arenaView(
         }
       : null,
     challenge: {
-      phase: arena.challengePhase,
-      kind: arena.config.challengeKind,
-      text: arena.challenge?.text ?? null,
-      emoji: arena.challenge?.emoji ?? null,
-      answerLabel: arena.challenge?.answerLabel ?? null,
-      timer: arena.challengeTimer,
+      phase: self?.challengePhase ?? "idle",
+      kind: self?.challengeKind ?? "math",
+      text: self?.challenge?.text ?? null,
+      emoji: self?.challenge?.emoji ?? null,
+      answerLabel: self?.challenge?.answerLabel ?? null,
+      timer: self?.challengeTimer ?? 0,
       timeout: arena.config.challengeTimeoutSeconds,
     },
     answers: self ? self.answers.map((a) => ({ ...a })) : [],

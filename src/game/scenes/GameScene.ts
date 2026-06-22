@@ -111,8 +111,9 @@ export class GameScene extends Phaser.Scene {
     this.level = data?.level ?? "comecando";
     this.collision = data?.collision ?? DEFAULT_COLLISION;
     this.challengeKind = data?.challengeKind ?? "math";
-    // Letters mode is offline-only for now (the shared server runs math).
-    this.online = (data?.online ?? false) && this.challengeKind === "math";
+    // Letters can now join the shared online arena too — each player gets their
+    // own age-appropriate challenge.
+    this.online = data?.online ?? false;
     this.playerName = data?.name ?? "Você";
     this.finished = false;
     this.ready = false;
@@ -166,7 +167,7 @@ export class GameScene extends Phaser.Scene {
       // the arena server on :1999, so only port 5173 must be open on the LAN.
       // Override with VITE_PARTYKIT_HOST for a deployed server.
       const host = import.meta.env.VITE_PARTYKIT_HOST || location.host;
-      return new SocketTransport(host);
+      return new SocketTransport(host, this.level, this.challengeKind);
     }
     const config = makeSimConfig(this.collision, bubbleRadius, this.challengeKind);
     const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) | 0;

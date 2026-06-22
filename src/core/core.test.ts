@@ -204,29 +204,44 @@ describe("food (steady growth)", () => {
   });
 });
 
-describe("shared math challenge", () => {
-  it("one global question; every alive snake gets its own answer ring", () => {
+describe("per-snake challenge", () => {
+  it("each alive snake gets its own answer ring when its challenge starts", () => {
     const arena = createArena(makeConfig({ botTarget: 3 }), "praticando", 3);
-    addHuman(arena, "p1", "Eu");
-    const ok = runUntil(arena, (a) => a.challengePhase === "active");
+    const me = addHuman(arena, "p1", "Eu");
+    const ok = runUntil(arena, () => me.challengePhase === "active");
     expect(ok).toBe(true);
-    expect(arena.challenge).not.toBeNull();
-    for (const s of arena.snakes) {
-      if (!s.alive) continue;
-      expect(s.answers).toHaveLength(SOLO.answerCount);
-      // exactly one correct, matching the single shared question
-      expect(s.answers.filter((a) => a.isCorrect)).toHaveLength(1);
-      for (const a of s.answers) {
-        const d = Math.hypot(a.x - s.headX, a.y - s.headY);
-        expect(d).toBeLessThanOrEqual(SOLO.answerSpawnRadius + 1);
-      }
+    expect(me.challenge).not.toBeNull();
+    expect(me.answers).toHaveLength(SOLO.answerCount);
+    // exactly one correct, matching this snake's question
+    expect(me.answers.filter((a) => a.isCorrect)).toHaveLength(1);
+    for (const a of me.answers) {
+      const d = Math.hypot(a.x - me.headX, a.y - me.headY);
+      expect(d).toBeLessThanOrEqual(SOLO.answerSpawnRadius + 1);
     }
+  });
+
+  it("mixed ages share one arena: each gets its own challenge kind", () => {
+    const cfg = makeConfig({ botTarget: 0, foodTarget: 0 });
+    const arena = createArena(cfg, "praticando", 9);
+    const seven = addHuman(arena, "seven", "Sete", "praticando", "math");
+    const four = addHuman(arena, "four", "Quatro", "comecando", "letters");
+
+    runUntil(arena, () => seven.challengePhase === "active" && four.challengePhase === "active");
+
+    // Same arena, side by side…
+    expect(arena.snakes).toContain(seven);
+    expect(arena.snakes).toContain(four);
+    // …but different, age-appropriate challenges.
+    expect(seven.challenge?.kind).toBe("math");
+    expect(four.challenge?.kind).toBe("letters");
+    expect(four.answers.every((a) => /^[AEIOU]$/.test(a.label))).toBe(true);
+    expect(seven.answers.every((a) => /^\d+$/.test(a.label))).toBe(true);
   });
 
   it("correct answer boosts only the snake that ate it; wrong is gentle", () => {
     const arena = createArena(SOLO, "praticando", 3);
     const snake = addHuman(arena, "p1", "Eu");
-    runUntil(arena, (a) => a.challengePhase === "active");
+    runUntil(arena, () => snake.challengePhase === "active");
     arena.food = []; // isolate from food
     snake.speed = 0;
     const correct = snake.answers.find((a) => a.isCorrect)!;
@@ -241,7 +256,7 @@ describe("shared math challenge", () => {
 
     const arena2 = createArena(SOLO, "praticando", 4);
     const s2 = addHuman(arena2, "p1", "Eu");
-    runUntil(arena2, (a) => a.challengePhase === "active");
+    runUntil(arena2, () => s2.challengePhase === "active");
     arena2.food = [];
     s2.speed = 0;
     const wrong = s2.answers.find((a) => !a.isCorrect)!;
@@ -281,8 +296,8 @@ describe("letters challenge (phonics)", () => {
     const cfg = makeConfig({ challengeKind: "letters", botTarget: 0 });
     const arena = createArena(cfg, "comecando", 5);
     const snake = addHuman(arena, "p1", "Eu");
-    runUntil(arena, (a) => a.challengePhase === "active");
-    expect(arena.challenge?.kind).toBe("letters");
+    runUntil(arena, () => snake.challengePhase === "active");
+    expect(snake.challenge?.kind).toBe("letters");
     arena.food = [];
     snake.speed = 0;
     const correct = snake.answers.find((a) => a.isCorrect)!;
@@ -431,7 +446,7 @@ describe("math shooting", () => {
     const rng = new Rng(arena.rngState);
     const s = createSnake(arena, { id: "a", name: "A", isBot: false }, rng);
     arena.snakes.push(s);
-    arena.challenge = {
+    s.challenge = {
       kind: "math",
       text: "1 + 1",
       emoji: null,

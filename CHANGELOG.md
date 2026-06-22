@@ -2,6 +2,33 @@
 
 Todas as mudanças relevantes deste projeto são registradas aqui.
 
+## [Unreleased] — branch `feature/per-age-arena` — Per-player challenges in one shared arena
+
+Players already shared one arena; now **each player gets their own age-appropriate
+challenge in it**. A 4-year-old doing vowel pictures and a 7-year-old doing math can
+roam, grow, and shoot in the **same world** at the same time — each answering on their
+own clock.
+
+### Changed
+
+- **Challenge moved from the arena to the snake.** Each `SnakeState` now carries its own
+  `level`, `challengeKind`, `challenge`, `challengePhase`, and `challengeTimer`; the arena
+  no longer holds a single global challenge. `stepArena` runs every snake's challenge clock
+  independently (`updateSnakeChallenge`), and `challengeStart`/`challengeExpire` events are
+  per-snake (delivered only to that player).
+- **Join carries age**: the wire `join` message includes `level` + `challengeKind`; the
+  PartyKit server applies them per connection and remembers them across respawns. The
+  client's `ChallengeView` is built from the player's own snake.
+- **Letters can play online** (it was offline-only): the shared arena hosts mixed ages.
+- **Start screen**: age **4** added; age now picks the challenge kind (4 → letters, 5+ →
+  math) and the Online/Offline buttons drop you into the shared arena with it. The separate
+  letters button is gone.
+
+### Added
+
+- A core test proving two players in one arena get different, age-appropriate challenges
+  (math vs vowels) side by side.
+
 ## [Unreleased] — branch `feature/letter-sounds` — "Sons das Letras" (phonics, ~age 4)
 
 The **same arena game** (snake, food, growth, shooting, bots) with the periodic

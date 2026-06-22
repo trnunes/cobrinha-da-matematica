@@ -1,13 +1,12 @@
 /**
- * challenge.ts — the SHARED periodic math challenge (arena edition).
+ * challenge.ts — the periodic challenge, now PER SNAKE (arena edition).
  *
- *   idle  ──(interval elapses)──▶  active (one question; answer orbs ring EACH snake)
- *   active ──(global timeout)──▶ idle
+ *   idle  ──(interval elapses)──▶  active (this snake's answer orbs ring its head)
+ *   active ──(its timeout elapses)──▶ idle
  *
- * The question is global: every snake answers the same one. But each snake gets
- * its OWN ring of answer orbs around its head, and only the snake that eats its
- * correct orb is boosted. Answering does NOT end the round for anyone else — the
- * question rotates purely on the global timer (the player's chosen lifecycle).
+ * Every snake runs its own challenge on its own clock, generated for its own age:
+ * a 4-year-old gets vowel-picture questions while a 7-year-old gets math — in the
+ * SAME shared arena. Only the snake that eats its correct orb is boosted.
  * Deterministic via the threaded Rng.
  */
 
@@ -18,49 +17,44 @@ import { generateLetterChallenge } from "./LetterChallenge";
 import { spawnAnswersForSnake } from "./spawning";
 import { streakMultiplier } from "./scoring";
 
-export function startChallenge(arena: ArenaState, rng: Rng): void {
-  arena.challenge =
-    arena.config.challengeKind === "letters"
+/** Begin this snake's challenge: generate its question and ring it with orbs. */
+export function startSnakeChallenge(arena: ArenaState, snake: SnakeState, rng: Rng): void {
+  snake.challenge =
+    snake.challengeKind === "letters"
       ? generateLetterChallenge(rng)
-      : generateChallenge(arena.level, rng);
-  arena.challengePhase = "active";
-  arena.challengeTimer = arena.config.challengeTimeoutSeconds;
-  for (const s of arena.snakes) {
-    if (!s.alive) continue;
-    s.answered = false;
-    spawnAnswersForSnake(arena, s, rng);
-  }
-  arena.events.push({ type: "challengeStart" });
+      : generateChallenge(snake.level, rng);
+  snake.challengePhase = "active";
+  snake.challengeTimer = arena.config.challengeTimeoutSeconds;
+  snake.answered = false;
+  spawnAnswersForSnake(arena, snake, rng);
+  arena.events.push({ type: "challengeStart", id: snake.id });
 }
 
-/** Return to idle and schedule the next challenge. */
-export function endChallenge(arena: ArenaState): void {
-  arena.challengePhase = "idle";
-  arena.challenge = null;
-  arena.challengeTimer = arena.config.challengeIntervalSeconds;
-  for (const s of arena.snakes) {
-    s.answers = [];
-    s.answered = false;
-  }
+/** End this snake's challenge and schedule its next one. */
+export function endSnakeChallenge(arena: ArenaState, snake: SnakeState): void {
+  snake.challengePhase = "idle";
+  snake.challenge = null;
+  snake.challengeTimer = arena.config.challengeIntervalSeconds;
+  snake.answers = [];
+  snake.answered = false;
 }
 
-/** Advance the shared challenge clock; may start a challenge or expire the current one. */
-export function updateChallenge(arena: ArenaState, dt: number, rng: Rng): void {
-  arena.challengeTimer -= dt;
-  if (arena.challengeTimer > 0) return;
+/** Advance one snake's challenge clock; may start or expire its challenge. */
+export function updateSnakeChallenge(arena: ArenaState, snake: SnakeState, dt: number, rng: Rng): void {
+  snake.challengeTimer -= dt;
+  if (snake.challengeTimer > 0) return;
 
-  if (arena.challengePhase === "idle") {
-    startChallenge(arena, rng);
+  if (snake.challengePhase === "idle") {
+    startSnakeChallenge(arena, snake, rng);
   } else {
-    endChallenge(arena);
-    arena.events.push({ type: "challengeExpire" });
+    endSnakeChallenge(arena, snake);
+    arena.events.push({ type: "challengeExpire", id: snake.id });
   }
 }
 
 /**
  * Resolve one snake eating one of its own answer orbs. Scores that snake only and
- * marks it answered (its orbs are cleared); the shared round keeps running for
- * everyone else until the global timer expires.
+ * marks it answered (its orbs are cleared); its question rotates on its own timer.
  */
 export function resolveAnswer(arena: ArenaState, snake: SnakeState, index: number): void {
   const cfg = arena.config;
@@ -102,7 +96,7 @@ export function resolveAnswer(arena: ArenaState, snake: SnakeState, index: numbe
     arena.events.push({
       type: "wrong",
       id: snake.id,
-      correctValue: arena.challenge?.answerLabel ?? orb.label,
+      correctValue: snake.challenge?.answerLabel ?? orb.label,
       x: orb.x,
       y: orb.y,
     });

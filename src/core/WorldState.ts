@@ -171,8 +171,14 @@ export interface SnakeState {
   attempts: number;
   kills: number;
 
-  // Per-snake answer orbs for the current shared challenge.
-  answers: AnswerOrb[];
+  // Per-snake challenge: each player answers questions for THEIR own age/kind,
+  // on their own clock, while sharing one arena with everyone else.
+  level: LevelId; // math difficulty for this snake
+  challengeKind: ChallengeKind; // "math" or "letters"
+  challenge: Challenge | null;
+  challengePhase: ChallengePhase; // idle (waiting) or active (answer orbs out)
+  challengeTimer: number; // idle: time to next; active: time left to answer
+  answers: AnswerOrb[]; // this snake's answer ring for its current challenge
   answered: boolean; // already resolved this challenge round?
 
   // Bot steering memory (deterministic; unused for humans).
@@ -182,7 +188,7 @@ export interface SnakeState {
 
 export type SimEvent =
   | { type: "food"; id: string; x: number; y: number }
-  | { type: "challengeStart" }
+  | { type: "challengeStart"; id: string }
   | {
       type: "correct";
       id: string;
@@ -194,7 +200,7 @@ export type SimEvent =
       y: number;
     }
   | { type: "wrong"; id: string; correctValue: string; x: number; y: number }
-  | { type: "challengeExpire" }
+  | { type: "challengeExpire"; id: string }
   | { type: "speedUp"; id: string; speed: number }
   | { type: "kill"; killerId: string; victimId: string; x: number; y: number }
   | { type: "fire"; id: string; x: number; y: number; heading: number }
@@ -213,10 +219,8 @@ export interface ArenaState {
   projectiles: Projectile[]; // math-shot bolts in flight
   nextOrbId: number;
 
-  // Single shared math challenge (the question is global; orbs are per-snake).
-  challenge: Challenge | null;
-  challengePhase: ChallengePhase;
-  challengeTimer: number; // idle: time to next; active: time left to answer
+  // Challenges are per-snake now (see SnakeState); `level` here is just the
+  // default difficulty for bots and the speed profile.
 
   botSeq: number; // per-arena counter for deterministic bot ids/names
   elapsed: number; // seconds the arena has been running

@@ -16,11 +16,20 @@ import type * as Party from "partykit/server";
 import { Arena } from "../src/core/Simulation";
 import { arenaView } from "../src/net/protocol";
 import type { ClientMessage } from "../src/net/protocol";
-import type { LevelId } from "../src/core/WorldState";
+import type { ChallengeKind, LevelId } from "../src/core/WorldState";
 import { DEFAULT_COLLISION, makeSimConfig } from "../src/game/constants";
 
-const LEVEL: LevelId = "praticando";
+const LEVEL: LevelId = "praticando"; // arena default (bots + speed profile)
 const SERVER_ANSWER_RADIUS = 44; // device-agnostic on the server; client sizes its own sprites
+
+const LEVELS: LevelId[] = ["comecando", "praticando", "desafio"];
+const KINDS: ChallengeKind[] = ["math", "letters"];
+
+interface Player {
+  name: string;
+  level: LevelId;
+  kind: ChallengeKind;
+}
 
 export default class ArenaServer implements Party.Server {
   // Hibernate between ticks is impossible with a live loop, so keep the JS instance warm
@@ -30,7 +39,7 @@ export default class ArenaServer implements Party.Server {
   private readonly config = makeSimConfig(DEFAULT_COLLISION, SERVER_ANSWER_RADIUS);
   private arena: Arena;
   private loop: ReturnType<typeof setInterval> | null = null;
-  private joined = new Set<string>();
+  private players = new Map<string, Player>(); // per-connection age/kind, kept for respawn
   private readonly stepMs: number;
   private readonly dtSeconds: number;
 
@@ -51,12 +60,18 @@ export default class ArenaServer implements Party.Server {
 
     switch (msg.t) {
       case "join": {
-        if (!this.joined.has(sender.id)) {
-          this.arena.addHuman(sender.id, sanitizeName(msg.name));
-          this.joined.add(sender.id);
+        const player: Player = {
+          name: sanitizeName(msg.name),
+          level: LEVELS.includes(msg.level) ? msg.level : LEVEL,
+          kind: KINDS.includes(msg.challengeKind) ? msg.challengeKind : "math",
+        };
+        if (!this.players.has(sender.id)) {
+          this.arena.addHuman(sender.id, player.name, player.level, player.kind);
+          this.players.set(sender.id, player);
         }
+        const me = this.players.get(sender.id) ?? player;
         sender.send(
-          JSON.stringify({ t: "welcome", selfId: sender.id, level: LEVEL, config: this.config }),
+          JSON.stringify({ t: "welcome", selfId: sender.id, level: me.level, config: this.config }),
         );
         this.ensureLoop();
         break;
@@ -67,10 +82,14 @@ export default class ArenaServer implements Party.Server {
       case "fire":
         this.arena.requestFire(sender.id);
         break;
-      case "respawn":
-        this.arena.removeSnake(sender.id);
-        this.arena.addHuman(sender.id, displayName(this.arena, sender.id));
+      case "respawn": {
+        const me = this.players.get(sender.id);
+        if (me) {
+          this.arena.removeSnake(sender.id);
+          this.arena.addHuman(sender.id, me.name, me.level, me.kind);
+        }
         break;
+      }
       case "quit":
         this.arena.quit(sender.id);
         break;
@@ -87,8 +106,8 @@ export default class ArenaServer implements Party.Server {
 
   private dropConnection(id: string): void {
     this.arena.removeSnake(id);
-    this.joined.delete(id);
-    if (this.joined.size === 0) this.stopLoop();
+    this.players.delete(id);
+    if (this.players.size === 0) this.stopLoop();
   }
 
   private ensureLoop(): void {
@@ -105,7 +124,7 @@ export default class ArenaServer implements Party.Server {
   private tick(): void {
     this.arena.step(this.dtSeconds);
     for (const conn of this.room.getConnections()) {
-      if (!this.joined.has(conn.id)) continue;
+      if (!this.players.has(conn.id)) continue;
       const snap = arenaView(this.arena.state, conn.id, this.config.aoiRadius);
       conn.send(JSON.stringify({ t: "snap", snap }));
     }
@@ -115,8 +134,4 @@ export default class ArenaServer implements Party.Server {
 function sanitizeName(name: unknown): string {
   const s = typeof name === "string" ? name.trim().slice(0, 16) : "";
   return s.length > 0 ? s : "Jogador";
-}
-
-function displayName(arena: Arena, id: string): string {
-  return arena.state.snakes.find((s) => s.id === id)?.name ?? "Jogador";
 }
