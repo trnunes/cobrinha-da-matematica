@@ -96,28 +96,33 @@ export class StartScene extends Phaser.Scene {
     });
     this.refreshName();
 
-    const startXs = rowX(CX, 360, 2);
-    createButton(this, {
-      x: startXs[0],
-      y: 540,
-      width: 340,
-      height: 74,
-      label: "Online ▶",
-      fontSize: 32,
-      onClick: () => this.start(true),
-    });
-    createButton(this, {
-      x: startXs[1],
-      y: 540,
-      width: 340,
-      height: 74,
-      label: "Offline (com bots)",
-      fontSize: 26,
-      fill: PALETTE.warn,
-      onClick: () => this.start(false),
-    });
+    // Online needs a running server. It's reachable in dev (Vite proxies to the
+    // local arena) or when a deployed host is configured; on a static build
+    // (e.g. GitHub Pages) there's no server, so we hide it rather than leave a
+    // button that hangs on "Conectando…".
+    const onlineAvailable = import.meta.env.DEV || !!import.meta.env.VITE_PARTYKIT_HOST;
 
-    addText(this, CX, 600, "Online: jogue com pessoas de verdade • Offline: treine contra bots", 15, PALETTE.textSoft);
+    if (onlineAvailable) {
+      const startXs = rowX(CX, 360, 2);
+      createButton(this, {
+        x: startXs[0], y: 540, width: 340, height: 74,
+        label: "Online ▶", fontSize: 32,
+        onClick: () => this.start(true),
+      });
+      createButton(this, {
+        x: startXs[1], y: 540, width: 340, height: 74,
+        label: "Offline (com bots)", fontSize: 26, fill: PALETTE.warn,
+        onClick: () => this.start(false),
+      });
+      addText(this, CX, 600, "Online: jogue com pessoas de verdade • Offline: treine contra bots", 15, PALETTE.textSoft);
+    } else {
+      createButton(this, {
+        x: CX, y: 548, width: 360, height: 84,
+        label: "Brincar ▶", fontSize: 34,
+        onClick: () => this.start(false),
+      });
+      addText(this, CX, 606, "Cresça resolvendo desafios e desviando das cobras!", 15, PALETTE.textSoft);
+    }
 
     this.refreshLevel();
     this.refreshBest();
