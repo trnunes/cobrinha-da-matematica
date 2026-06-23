@@ -34,6 +34,8 @@ export interface GameOverData {
   collision: CollisionConfig;
   online: boolean;
   name: string;
+  /** Challenge type, so "Jogar de novo" replays the same mode (e.g. letters). */
+  challengeKind: ChallengeKind;
   score: number;
   length: number;
   correct: number;

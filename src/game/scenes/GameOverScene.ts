@@ -91,6 +91,7 @@ export class GameOverScene extends Phaser.Scene {
           collision: data.collision,
           online: data.online,
           name: data.name,
+          challengeKind: data.challengeKind,
         };
         this.scene.start(SCENE_KEYS.Game, start);
       },

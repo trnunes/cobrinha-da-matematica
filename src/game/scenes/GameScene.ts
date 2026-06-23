@@ -363,6 +363,7 @@ export class GameScene extends Phaser.Scene {
       collision: this.collision,
       online: this.online,
       name: this.playerName,
+      challengeKind: this.challengeKind,
       score: me.score,
       length: me.length,
       correct: me.correct,
