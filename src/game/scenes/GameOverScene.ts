@@ -19,6 +19,10 @@ function reasonMessage(reason: DeathReason | null, correct: number): string {
       return "A cobrinha se enrolou!";
     case "snake":
       return "Outra cobra te pegou!";
+    case "shot":
+      return "Você foi atingido por um tiro!";
+    case "quit":
+      return "A rodada foi encerrada.";
     default:
       return correct > 0 ? "Boa rodada!" : "Bora tentar de novo!";
   }

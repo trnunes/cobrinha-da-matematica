@@ -78,6 +78,14 @@ export class LocalTransport implements Transport {
     this.arena.requestFire(this.selfId);
   }
 
+  ray(): void {
+    this.arena.requestRay(this.selfId);
+  }
+
+  answer(answerId: number): void {
+    this.arena.requestAnswer(this.selfId, answerId);
+  }
+
   respawn(): void {
     this.arena.removeSnake(this.selfId);
     this.arena.addHuman(this.selfId, this.playerName, this.level, this.config.challengeKind);

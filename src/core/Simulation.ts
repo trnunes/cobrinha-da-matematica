@@ -10,7 +10,7 @@
  */
 
 import { Rng } from "./rng";
-import type { SteerInputs, FireInputs } from "./commands";
+import type { AnswerInputs, FireInputs, RayInputs, SteerInputs } from "./commands";
 import type {
   ArenaState,
   ChallengeKind,
@@ -30,7 +30,7 @@ import {
   projectileHitsSnake,
   resolveSnakeCollisions,
 } from "./rules/collision";
-import { ensureFood, scatterDeathFood } from "./rules/spawning";
+import { ensureFood, scatterDeathFood, scatterShotLossFood } from "./rules/spawning";
 import { resolveAnswer, updateSnakeChallenge } from "./rules/challenge";
 import { updateBots } from "./rules/bots";
 
@@ -74,14 +74,21 @@ export function createArena(config: SimConfig, level: LevelId, seed: number): Ar
 
 type Spawn = { x: number; y: number; heading: number };
 
-/** Distance from (x,y) to the nearest living head, squared (Infinity if none). */
-function nearestHeadDist2(arena: ArenaState, x: number, y: number): number {
+/** Distance from (x,y) to the nearest living head/body segment, squared. */
+function nearestSnakeDist2(arena: ArenaState, x: number, y: number): number {
   let min = Infinity;
   for (const s of arena.snakes) {
     if (!s.alive) continue;
     const dx = x - s.headX;
     const dy = y - s.headY;
     min = Math.min(min, dx * dx + dy * dy);
+    const step = Math.max(1, Math.floor(s.segments.length / 36));
+    for (let i = 1; i < s.segments.length; i += step) {
+      const seg = s.segments[i];
+      const sx = x - seg.x;
+      const sy = y - seg.y;
+      min = Math.min(min, sx * sx + sy * sy);
+    }
   }
   return min;
 }
@@ -95,7 +102,7 @@ function randomSpawn(arena: ArenaState, rng: Rng): Spawn {
   for (let attempt = 0; attempt < 16; attempt++) {
     x = rng.float(margin, cfg.worldWidth - margin);
     y = rng.float(margin, cfg.worldHeight - margin);
-    if (nearestHeadDist2(arena, x, y) >= 300 * 300) break;
+    if (nearestSnakeDist2(arena, x, y) >= 360 * 360) break;
   }
   return { x, y, heading: rng.float(-Math.PI, Math.PI) };
 }
@@ -124,7 +131,7 @@ function humanSpawn(arena: ArenaState, rng: Rng): Spawn {
     const r = rng.float(minR, maxR);
     x = Math.max(margin, Math.min(cfg.worldWidth - margin, cx + Math.cos(ang) * r));
     y = Math.max(margin, Math.min(cfg.worldHeight - margin, cy + Math.sin(ang) * r));
-    if (nearestHeadDist2(arena, x, y) >= 180 * 180) break;
+    if (nearestSnakeDist2(arena, x, y) >= 240 * 240) break;
   }
   return { x, y, heading: rng.float(-Math.PI, Math.PI) };
 }
@@ -164,7 +171,12 @@ export function createSnake(
     alive: true,
     deathReason: null,
     spawnGrace: cfg.spawnGraceSeconds,
+    challengeShield: 0,
     shots: 0,
+    rays: 0,
+    rayShrinkTimer: 0,
+    rayRestoreSegments: null,
+    raySpeedMultiplier: 1,
     score: 0,
     streak: 0,
     bestStreak: 0,
@@ -212,8 +224,116 @@ function die(arena: ArenaState, snake: SnakeState, reason: DeathReason, rng: Rng
   if (!snake.alive) return;
   snake.alive = false;
   snake.deathReason = reason;
+  snake.rayShrinkTimer = 0;
+  snake.rayRestoreSegments = null;
+  snake.raySpeedMultiplier = 1;
   scatterDeathFood(arena, snake, rng);
   arena.events.push({ type: "dead", id: snake.id, reason, x: snake.headX, y: snake.headY });
+}
+
+function isProtected(snake: SnakeState): boolean {
+  return snake.spawnGrace > 0 || snake.challengeShield > 0;
+}
+
+function applyShotDamage(
+  arena: ArenaState,
+  snake: SnakeState,
+  shooter: SnakeState | null,
+  rng: Rng,
+): { lost: number; killed: boolean } {
+  const cfg = arena.config;
+  if (snake.segmentCount <= cfg.startSegments) {
+    return { lost: snake.segmentCount, killed: true };
+  }
+
+  const rawLoss = Math.max(1, Math.floor(snake.segmentCount * cfg.shotDamageFraction));
+  const nextLength = Math.max(cfg.startSegments, snake.segmentCount - rawLoss);
+  const lost = snake.segmentCount - nextLength;
+  scatterShotLossFood(arena, snake, lost, shooter ? { x: shooter.headX, y: shooter.headY } : null, rng);
+  snake.segmentCount = nextLength;
+  recomputeSegments(snake, cfg);
+  return { lost, killed: false };
+}
+
+function dist2(a: SnakeState, b: SnakeState): number {
+  const dx = a.headX - b.headX;
+  const dy = a.headY - b.headY;
+  return dx * dx + dy * dy;
+}
+
+function findRayTarget(arena: ArenaState, shooter: SnakeState): SnakeState | null {
+  const cfg = arena.config;
+  const range2 = cfg.rayRange * cfg.rayRange;
+  let best: SnakeState | null = null;
+  let bestD = range2;
+  for (const s of arena.snakes) {
+    if (!s.alive || s.id === shooter.id) continue;
+    const d = dist2(shooter, s);
+    if (d <= bestD) {
+      bestD = d;
+      best = s;
+    }
+  }
+  return best;
+}
+
+function applyRayShrink(arena: ArenaState, target: SnakeState): number {
+  const cfg = arena.config;
+  const before = target.segmentCount;
+  target.rayRestoreSegments = Math.max(target.rayRestoreSegments ?? 0, before);
+  target.segmentCount = Math.min(before, cfg.minSegments);
+  target.rayShrinkTimer = cfg.rayShrinkSeconds;
+  target.raySpeedMultiplier = cfg.raySpeedMultiplier;
+  recomputeSegments(target, cfg);
+  return before - target.segmentCount;
+}
+
+function restoreRayShrink(arena: ArenaState, snake: SnakeState): void {
+  const cfg = arena.config;
+  if (snake.rayRestoreSegments !== null) {
+    snake.segmentCount = Math.max(snake.rayRestoreSegments, snake.segmentCount);
+    snake.rayRestoreSegments = null;
+    recomputeSegments(snake, cfg);
+  }
+  snake.rayShrinkTimer = 0;
+  snake.raySpeedMultiplier = 1;
+}
+
+function fireRay(arena: ArenaState, shooter: SnakeState): void {
+  if (!shooter.alive || shooter.rays <= 0) return;
+  const target = findRayTarget(arena, shooter);
+  if (!target) return;
+
+  shooter.rays--;
+  const startOffset = shooter.snakeRadius + 8;
+  const fromX = shooter.headX + Math.cos(shooter.heading) * startOffset;
+  const fromY = shooter.headY + Math.sin(shooter.heading) * startOffset;
+  const x = target.headX;
+  const y = target.headY;
+  if (isProtected(target)) {
+    arena.events.push({
+      type: "rayBlocked",
+      shooterId: shooter.id,
+      victimId: target.id,
+      fromX,
+      fromY,
+      x,
+      y,
+  });
+    return;
+  }
+
+  const lost = applyRayShrink(arena, target);
+  arena.events.push({
+    type: "rayHit",
+    shooterId: shooter.id,
+    victimId: target.id,
+    fromX,
+    fromY,
+    x,
+    y,
+    lost,
+  });
 }
 
 /** Spend one shot: launch a bolt from the head along the snake's heading. */
@@ -243,11 +363,7 @@ function fireShot(arena: ArenaState, snake: SnakeState): void {
   });
 }
 
-/**
- * Advance every bolt, expire it on lifetime/leaving the world, and kill the first
- * snake it hits (never its owner, never a spawn-protected snake). The owner gets
- * the kill credit; the victim dies like any other death (scatters death-food).
- */
+/** Advance every bolt, then block, damage, or kill the first snake it hits. */
 function updateProjectiles(arena: ArenaState, dt: number, rng: Rng): void {
   const cfg = arena.config;
   const live: Projectile[] = [];
@@ -261,12 +377,29 @@ function updateProjectiles(arena: ArenaState, dt: number, rng: Rng): void {
 
     let hit = false;
     for (const s of arena.snakes) {
-      if (!s.alive || s.id === p.ownerId || s.spawnGrace > 0) continue;
+      if (!s.alive || s.id === p.ownerId) continue;
       if (!projectileHitsSnake(p, s, cfg)) continue;
       const owner = arena.snakes.find((o) => o.id === p.ownerId);
-      if (owner && owner.alive) owner.kills++;
-      arena.events.push({ type: "shotHit", shooterId: p.ownerId, victimId: s.id, x: p.x, y: p.y });
-      die(arena, s, "shot", rng);
+      if (isProtected(s)) {
+        arena.events.push({ type: "shotBlocked", shooterId: p.ownerId, victimId: s.id, x: p.x, y: p.y });
+        hit = true;
+        break;
+      }
+
+      const damage = applyShotDamage(arena, s, owner ?? null, rng);
+      arena.events.push({
+        type: "shotHit",
+        shooterId: p.ownerId,
+        victimId: s.id,
+        x: p.x,
+        y: p.y,
+        lost: damage.lost,
+        killed: damage.killed,
+      });
+      if (damage.killed) {
+        if (owner && owner.alive) owner.kills++;
+        die(arena, s, "shot", rng);
+      }
       hit = true;
       break;
     }
@@ -324,6 +457,8 @@ export function stepArena(
   dt: number,
   steers: SteerInputs,
   fires: FireInputs = new Set(),
+  rays: RayInputs = new Set(),
+  answers: AnswerInputs = new Map(),
 ): void {
   arena.events = [];
   const rng = new Rng(arena.rngState);
@@ -343,10 +478,27 @@ export function stepArena(
     if (snake) fireShot(arena, snake);
   }
 
+  for (const id of rays) {
+    const snake = arena.snakes.find((s) => s.id === id);
+    if (snake) fireRay(arena, snake);
+  }
+
+  for (const [id, answerId] of answers) {
+    const snake = arena.snakes.find((s) => s.id === id);
+    if (!snake || !snake.alive || snake.challengePhase !== "active" || snake.answered) continue;
+    const ansIdx = snake.answers.findIndex((a) => a.id === answerId);
+    if (ansIdx >= 0) resolveAnswer(arena, snake, ansIdx);
+  }
+
   // 2. Move every living snake; resolve walls + self-collision per snake.
   for (const snake of arena.snakes) {
     if (!snake.alive) continue;
     if (snake.spawnGrace > 0) snake.spawnGrace = Math.max(0, snake.spawnGrace - dt);
+    if (snake.challengeShield > 0) snake.challengeShield = Math.max(0, snake.challengeShield - dt);
+    if (snake.rayShrinkTimer > 0) {
+      snake.rayShrinkTimer = Math.max(0, snake.rayShrinkTimer - dt);
+      if (snake.rayShrinkTimer === 0) restoreRayShrink(arena, snake);
+    }
     advanceSnake(snake, cfg, dt);
     const wallDied = handleWalls(snake, cfg);
     pushTrail(snake, cfg);
@@ -359,7 +511,8 @@ export function stepArena(
   //    both). Spawn-protected snakes can't die from a collision either, so a
   //    just-spawned snake has a moment of safety.
   for (const kill of resolveSnakeCollisions(arena)) {
-    if (kill.victim.spawnGrace > 0) continue;
+    if (kill.killer && isProtected(kill.killer)) continue;
+    if (isProtected(kill.victim)) continue;
     die(arena, kill.victim, "snake", rng);
   }
 
@@ -380,7 +533,7 @@ export function stepArena(
       ensureFood(arena, rng);
     }
 
-    const deathIdx = findEatenDeathFood(snake, arena.deathFood);
+    const deathIdx = findEatenDeathFood(snake, arena.deathFood, arena.tick);
     if (deathIdx >= 0) {
       const orb = arena.deathFood[deathIdx];
       arena.deathFood.splice(deathIdx, 1);
@@ -424,6 +577,8 @@ export class Arena {
   state: ArenaState;
   private steers: SteerInputs = {};
   private fires = new Set<string>(); // snake ids that requested a shot this tick
+  private rays = new Set<string>(); // snake ids that requested a shrink ray this tick
+  private answers = new Map<string, number>(); // snake id -> clicked answer id
 
   constructor(config: SimConfig, level: LevelId, seed: number) {
     this.state = createArena(config, level, seed);
@@ -437,6 +592,8 @@ export class Arena {
     removeSnake(this.state, id);
     delete this.steers[id];
     this.fires.delete(id);
+    this.rays.delete(id);
+    this.answers.delete(id);
   }
 
   setSteer(id: string, angle: number): void {
@@ -448,13 +605,23 @@ export class Arena {
     this.fires.add(id);
   }
 
+  requestRay(id: string): void {
+    this.rays.add(id);
+  }
+
+  requestAnswer(id: string, answerId: number): void {
+    this.answers.set(id, answerId);
+  }
+
   quit(id: string): void {
     quitSnake(this.state, id);
   }
 
   step(dt: number): void {
-    stepArena(this.state, dt, this.steers, this.fires);
+    stepArena(this.state, dt, this.steers, this.fires, this.rays, this.answers);
     this.fires.clear();
+    this.rays.clear();
+    this.answers.clear();
   }
 
   snapshot(): ArenaState {

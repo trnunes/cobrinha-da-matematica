@@ -37,7 +37,11 @@ function nearestFood(arena: ArenaState, snake: SnakeState): Point | null {
       best = { x, y };
     }
   };
-  for (const o of arena.deathFood) consider(o.x, o.y); // prefer the juicy stuff
+  for (const o of arena.deathFood) {
+    if (o.sourceId === snake.id) continue;
+    if (o.availableTick !== undefined && arena.tick < o.availableTick) continue;
+    consider(o.x, o.y); // prefer the juicy stuff
+  }
   for (const o of arena.food) consider(o.x, o.y);
   return best;
 }

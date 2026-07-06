@@ -7,7 +7,7 @@
  * leaderboard are screen-pinned and reflow on RESIZE (any orientation).
  */
 import Phaser from "phaser";
-import type { ChallengeKind, CollisionConfig, LevelId, SimConfig } from "../../core/WorldState";
+import type { AnswerOrb, ChallengeKind, CollisionConfig, LevelId, SimConfig } from "../../core/WorldState";
 import { accuracyOf, computeStars } from "../../core/rules/scoring";
 import { LocalTransport } from "../../net/LocalTransport";
 import { SocketTransport } from "../../net/SocketTransport";
@@ -76,8 +76,17 @@ export class GameScene extends Phaser.Scene {
   private timerFill!: Phaser.GameObjects.Rectangle;
   private pauseButton!: Phaser.GameObjects.Image;
   private fireButton!: Phaser.GameObjects.Image;
+  private rayButton!: Phaser.GameObjects.Image;
   private ammoText!: Phaser.GameObjects.Text;
+  private rayText!: Phaser.GameObjects.Text;
   private lastShots = 0;
+  private lastRays = 0;
+
+  // The letter+word the player's own challenge is currently asking, captured when
+  // it first flashes so the success narration matches the pictured word even if
+  // the challenge has since rotated (snapshots can batch/arrive late).
+  private spokenLetter: string | null = null;
+  private spokenWord: string | null = null;
 
   private panelBackdrop!: Phaser.GameObjects.Rectangle;
   private panelTitle!: Phaser.GameObjects.Text;
@@ -119,10 +128,12 @@ export class GameScene extends Phaser.Scene {
     this.ready = false;
     this.lastMultiplier = 1;
     this.lastShots = 0;
+    this.lastRays = 0;
     this.prev = null;
     this.curr = null;
     this.interpMs = 0;
     this.pauseReasons = { user: false, blur: false };
+    if (this.challengeKind === "letters") this.speech.unlock();
 
     const layout = detectLayout();
     this.isPhone = layout.device === "phone";
@@ -148,6 +159,7 @@ export class GameScene extends Phaser.Scene {
     this.input.keyboard?.on("keydown-P", () => this.toggleUserPause());
     this.input.keyboard?.on("keydown-ESC", () => this.toggleUserPause());
     this.input.keyboard?.on("keydown-SPACE", () => this.tryFire());
+    this.input.keyboard?.on("keydown-R", () => this.tryRay());
     document.addEventListener("visibilitychange", this.onVisibility);
     window.addEventListener("blur", this.onWindowBlur);
     this.scale.on(Phaser.Scale.Events.RESIZE, this.relayout, this);
@@ -198,7 +210,7 @@ export class GameScene extends Phaser.Scene {
     this.projectiles = new ProjectileLayer(this);
     this.answers = Array.from(
       { length: info.config.answerCount },
-      () => new AnswerBubbleView(this),
+      () => new AnswerBubbleView(this, (bubble) => this.chooseAnswer(bubble)),
     );
     this.floating = new FloatingTextPool(this);
     this.particles = new ParticleBurst(this, this.isPhone);
@@ -283,9 +295,8 @@ export class GameScene extends Phaser.Scene {
             this.floating.spawn(event.x, event.y - 92, msg, PALETTE.warn, 28);
           }
           this.lastMultiplier = event.multiplier;
-          if (this.challengeKind === "letters") {
-            const c = this.curr?.challenge;
-            if (c?.answerLabel) this.speech.say(`Isso! ${c.answerLabel}, de ${c.text}!`);
+          if (this.challengeKind === "letters" && this.spokenLetter && this.spokenWord) {
+            this.speech.say(`Isso! ${this.spokenLetterName(this.spokenLetter)}, de ${this.spokenWord}!`);
           }
           break;
         }
@@ -323,16 +334,66 @@ export class GameScene extends Phaser.Scene {
         case "shotHit": {
           this.particles.burst(event.x, event.y, PALETTE.danger);
           if (event.shooterId === this.selfId) {
-            this.floating.spawn(event.x, event.y - 20, "Acertou!", PALETTE.warn, 32);
+            this.floating.spawn(
+              event.x,
+              event.y - 20,
+              event.killed ? "Acertou!" : `-${event.lost}`,
+              PALETTE.warn,
+              32,
+            );
+          } else if (event.victimId === this.selfId && !event.killed) {
+            this.floating.spawn(event.x, event.y - 20, `-${event.lost}`, PALETTE.danger, 30);
           }
           if (event.shooterId === this.selfId || event.victimId === this.selfId) this.sfx.hit();
           break;
         }
+        case "shotBlocked": {
+          this.particles.burst(event.x, event.y, PALETTE.sparkle);
+          if (event.shooterId === this.selfId || event.victimId === this.selfId) {
+            this.floating.spawn(event.x, event.y - 20, "Escudo!", PALETTE.primary, 30);
+          }
+          break;
+        }
+        case "rayHit": {
+          this.spawnRayBeam(event.fromX, event.fromY, event.x, event.y, false);
+          this.particles.burst(event.x, event.y, PALETTE.sparkle);
+          if (event.shooterId === this.selfId) {
+            this.sfx.ray();
+            this.floating.spawn(event.x, event.y - 20, "Encolheu!", PALETTE.warn, 30);
+          } else if (event.victimId === this.selfId) {
+            this.floating.spawn(event.x, event.y - 20, "Encolheu!", PALETTE.danger, 30);
+            this.sfx.hit();
+          }
+          break;
+        }
+        case "rayBlocked": {
+          this.spawnRayBeam(event.fromX, event.fromY, event.x, event.y, true);
+          this.particles.burst(event.x, event.y, PALETTE.sparkle);
+          if (event.shooterId === this.selfId || event.victimId === this.selfId) {
+            this.sfx.ray();
+            this.floating.spawn(event.x, event.y - 20, "Escudo!", PALETTE.primary, 30);
+          }
+          break;
+        }
         case "challengeStart":
+          if (event.id !== this.selfId) break;
           this.flashQuestion();
           break;
         case "dead":
-          if (event.id === this.selfId) this.finish(snap);
+          if (event.id === this.selfId) {
+            const deathText =
+              event.reason === "wall"
+                ? "Parede!"
+                : event.reason === "self"
+                  ? "Enroscou!"
+                  : event.reason === "snake"
+                    ? "Outra cobra!"
+                    : event.reason === "shot"
+                      ? "Tiro!"
+                      : "Rodada encerrada.";
+            this.floating.spawn(event.x, event.y - 20, deathText, PALETTE.danger, 30);
+            this.finish(snap);
+          }
           break;
         default:
           break;
@@ -448,10 +509,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * The FIRE control: a big, thumb-reachable button (bottom corner) plus an ammo
-   * count above it. On phones the left thumb drags to steer and the right thumb
-   * taps FIRE; the InputSystem exclusion rect (set in relayout) keeps a press here
-   * from also steering. Desktop adds the spacebar.
+   * Thumb-reachable power buttons. On phones the left thumb drags to steer and
+   * the right thumb taps FIRE/ray; the exclusion rect keeps a press here from
+   * also steering. Desktop adds spacebar and R.
    */
   private buildFireControl(): void {
     const size = this.isPhone ? 104 : 88;
@@ -462,9 +522,22 @@ export class GameScene extends Phaser.Scene {
       .setDepth(DEPTH.pauseButton)
       .setAlpha(0.4)
       .setInteractive({ useHandCursor: true });
-    this.fireButton.on("pointerup", () => this.tryFire());
+    this.fireButton.on("pointerdown", () => this.tryFire());
+
+    this.rayButton = this.add
+      .image(0, 0, TEXTURE.rayButton)
+      .setDisplaySize(size, size)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.pauseButton)
+      .setAlpha(0.4)
+      .setInteractive({ useHandCursor: true });
+    this.rayButton.on("pointerdown", () => this.tryRay());
 
     this.ammoText = addText(this, 0, 0, "", this.isPhone ? 26 : 22, PALETTE.danger)
+      .setOrigin(0.5, 1)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.pauseButton);
+    this.rayText = addText(this, 0, 0, "", this.isPhone ? 26 : 22, 0x0284c7)
       .setOrigin(0.5, 1)
       .setScrollFactor(0)
       .setDepth(DEPTH.pauseButton);
@@ -481,6 +554,32 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.transport.fire();
+  }
+
+  /** Spend one shrink-ray charge on the nearest eligible opponent. */
+  private tryRay(): void {
+    if (!this.ready || this.isPaused() || this.finished) return;
+    const rays = this.curr?.me?.rays ?? 0;
+    if (rays <= 0) {
+      this.tweens.killTweensOf(this.rayText);
+      this.rayText.setScale(1);
+      this.tweens.add({ targets: this.rayText, scale: 1.25, yoyo: true, duration: 110 });
+      return;
+    }
+    this.transport.ray();
+  }
+
+  private chooseAnswer(bubble: AnswerOrb): void {
+    if (!this.curr || this.finished || this.isPaused()) return;
+    this.transport.answer(bubble.id);
+    if (this.challengeKind !== "letters") return;
+
+    const word = this.curr.challenge.text;
+    if (bubble.isCorrect && word) {
+      this.speech.say(`${bubble.label}, de ${word}`);
+    } else {
+      this.speech.say(bubble.label);
+    }
   }
 
   private updateHud(): void {
@@ -521,8 +620,11 @@ export class GameScene extends Phaser.Scene {
     }
 
     const shots = me?.shots ?? 0;
+    const rays = me?.rays ?? 0;
     this.ammoText.setText(shots > 0 ? `✦ ${shots}` : "");
+    this.rayText.setText(rays > 0 ? `\u26a1 ${rays}` : "");
     this.fireButton.setAlpha(shots > 0 ? 1 : 0.4);
+    this.rayButton.setAlpha(rays > 0 ? 1 : 0.4);
     if (shots > this.lastShots) {
       // Earned a shot — pop the ammo label and chime so the reward is felt.
       this.tweens.killTweensOf(this.ammoText);
@@ -530,7 +632,14 @@ export class GameScene extends Phaser.Scene {
       this.tweens.add({ targets: this.ammoText, scale: 1.4, yoyo: true, duration: 150, ease: "Back.out" });
       this.sfx.earn();
     }
+    if (rays > this.lastRays) {
+      this.tweens.killTweensOf(this.rayText);
+      this.rayText.setScale(1);
+      this.tweens.add({ targets: this.rayText, scale: 1.4, yoyo: true, duration: 150, ease: "Back.out" });
+      if (shots <= this.lastShots) this.sfx.earn();
+    }
     this.lastShots = shots;
+    this.lastRays = rays;
   }
 
   private formatLeaderboard(w: ClientSnapshot): string {
@@ -546,17 +655,76 @@ export class GameScene extends Phaser.Scene {
     return lines.length ? `🏆 Ranking\n${lines.join("\n")}` : "";
   }
 
+  /** Speech-friendly vowel names, because some mobile voices read bare letters oddly. */
+  private spokenLetterName(letter: string): string {
+    switch (letter.toUpperCase()) {
+      case "A":
+        return "á";
+      case "E":
+        return "ê";
+      case "I":
+        return "i";
+      case "O":
+        return "ó";
+      case "U":
+        return "u";
+      default:
+        return letter.toLowerCase();
+    }
+  }
+
   private flashQuestion(): void {
     const target = this.challengeKind === "letters" ? this.challengeEmoji : this.questionText;
     target.setVisible(true);
     this.tweens.killTweensOf(target);
     target.setScale(0.7);
     this.tweens.add({ targets: target, scale: 1, duration: 260, ease: "Back.out" });
-    // Speak the word aloud for the pre-reader.
+    // Speak the word aloud for the pre-reader, and capture the letter+word pair
+    // so the later success narration matches this picture even if the challenge
+    // rotates before its `correct` event is processed.
     if (this.challengeKind === "letters") {
-      const word = this.curr?.challenge.text;
-      if (word) this.speech.say(word);
+      this.spokenLetter = this.curr?.challenge.answerLabel ?? null;
+      this.spokenWord = this.curr?.challenge.text ?? null;
+      if (this.spokenWord) this.speech.say(this.spokenWord);
     }
+  }
+
+  private spawnRayBeam(fromX: number, fromY: number, toX: number, toY: number, blocked: boolean): void {
+    const beam = this.add.graphics().setDepth(DEPTH.ray).setBlendMode(Phaser.BlendModes.ADD);
+    const pulse = this.add
+      .image(fromX, fromY, TEXTURE.particle)
+      .setDepth(DEPTH.ray + 1)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDisplaySize(blocked ? 24 : 20, blocked ? 24 : 20)
+      .setTint(blocked ? 0x7dd3fc : 0xfacc15)
+      .setAlpha(0.95);
+
+    const color = blocked ? 0x7dd3fc : 0xfacc15;
+    const line = new Phaser.Geom.Line(fromX, fromY, toX, toY);
+    beam.lineStyle(18, color, 0.16).strokeLineShape(line);
+    beam.lineStyle(8, 0xffffff, 0.94).strokeLineShape(line);
+    beam.lineStyle(3, color, 0.9).strokeLineShape(line);
+    beam.fillStyle(color, 0.32).fillCircle(fromX, fromY, 8).fillCircle(toX, toY, blocked ? 11 : 9);
+    beam.fillStyle(0xffffff, 0.92).fillCircle(fromX, fromY, 3).fillCircle(toX, toY, 4);
+
+    const duration = blocked ? 130 : 160;
+    this.tweens.add({
+      targets: pulse,
+      x: toX,
+      y: toY,
+      alpha: 0,
+      scale: blocked ? 1.35 : 1.55,
+      duration,
+      ease: "Quad.out",
+      onComplete: () => pulse.destroy(),
+    });
+    this.tweens.add({
+      targets: beam,
+      alpha: 0,
+      duration,
+      ease: "Sine.out",
+      onComplete: () => beam.destroy(),
+    });
   }
 
   private updateTouchRing(paused: boolean): void {
@@ -616,15 +784,26 @@ export class GameScene extends Phaser.Scene {
     this.timerFill.setPosition(w / 2 - 130, 78);
     this.pauseButton.setPosition(w - 44, 44);
 
-    // FIRE button in the bottom corner, within thumb reach; ammo count above it.
+    // Power buttons in the bottom corner, within thumb reach.
     const fbW = this.fireButton.displayWidth;
     const fbH = this.fireButton.displayHeight;
+    const rbW = this.rayButton.displayWidth;
+    const rbH = this.rayButton.displayHeight;
+    const gap = this.isPhone ? 18 : 16;
     const fx = w - fbW / 2 - (this.isPhone ? 22 : 28);
     const fy = h - fbH / 2 - (this.isPhone ? 30 : 28);
+    const rx = fx - fbW / 2 - gap - rbW / 2;
+    const ry = fy;
     this.fireButton.setPosition(fx, fy);
     this.ammoText.setPosition(fx, fy - fbH / 2 - 6);
-    // Keep a press on the FIRE button (with a little margin) from also steering.
-    this.inputSystem?.setExclusionRect(fx - fbW / 2 - 10, fy - fbH / 2 - 10, fbW + 20, fbH + 20);
+    this.rayButton.setPosition(rx, ry);
+    this.rayText.setPosition(rx, ry - rbH / 2 - 6);
+    // Keep a press on the power buttons (with a little margin) from also steering.
+    const left = Math.min(fx - fbW / 2, rx - rbW / 2) - 10;
+    const top = Math.min(fy - fbH / 2, ry - rbH / 2) - 10;
+    const right = Math.max(fx + fbW / 2, rx + rbW / 2) + 10;
+    const bottom = Math.max(fy + fbH / 2, ry + rbH / 2) + 10;
+    this.inputSystem?.setExclusionRect(left, top, right - left, bottom - top);
 
     this.panelBackdrop.setSize(w, h);
     this.panelTitle.setPosition(w / 2, h / 2 - 120);

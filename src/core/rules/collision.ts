@@ -83,8 +83,17 @@ export function findEatenOrb(snake: SnakeState, orbs: Orb[]): number {
 }
 
 /** Index of the first death-food orb overlapping the head, else -1. */
-export function findEatenDeathFood(snake: SnakeState, food: DeathFood[]): number {
-  return findEatenOrb(snake, food);
+export function findEatenDeathFood(snake: SnakeState, food: DeathFood[], tick = Infinity): number {
+  for (let i = 0; i < food.length; i++) {
+    const o = food[i];
+    if (o.sourceId === snake.id) continue;
+    if (o.availableTick !== undefined && tick < o.availableTick) continue;
+    const dx = o.x - snake.headX;
+    const dy = o.y - snake.headY;
+    const rr = snake.snakeRadius + o.radius;
+    if (dx * dx + dy * dy <= rr * rr) return i;
+  }
+  return -1;
 }
 
 /** Index of the first answer orb (this snake's own) overlapping the head, else -1. */
@@ -132,6 +141,10 @@ function headDist2(a: SnakeState, b: SnakeState): number {
   return dx * dx + dy * dy;
 }
 
+function isCombatProtected(snake: SnakeState): boolean {
+  return snake.spawnGrace > 0 || snake.challengeShield > 0;
+}
+
 /** True if `attacker`'s head overlaps any body segment of `target` (skipping the head). */
 function headHitsBody(attacker: SnakeState, target: SnakeState, cfg: SimConfig): boolean {
   const segs = target.segments;
@@ -173,6 +186,7 @@ export function resolveSnakeCollisions(arena: ArenaState): SnakeKill[] {
     for (let j = i + 1; j < alive.length; j++) {
       const a = alive[i];
       const b = alive[j];
+      if (isCombatProtected(a) || isCombatProtected(b)) continue;
       const rr = a.snakeRadius + b.snakeRadius;
       if (headDist2(a, b) <= rr * rr) {
         // Heads met: both rammed each other.

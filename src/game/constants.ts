@@ -60,6 +60,7 @@ export const TEXTURE = {
   touchRing: "touch-ring",
   projectile: "projectile",
   fireButton: "fire-button",
+  rayButton: "ray-button",
   shield: "shield",
 } as const;
 
@@ -88,6 +89,7 @@ export const DEPTH = {
   nameTag: 62,
   shield: 63, // armor ring drawn on top of a protected head
   projectile: 66, // bolts fly above snakes
+  ray: 67,
   touchRing: 70,
   particle: 80,
   floatingText: 90,
@@ -154,6 +156,7 @@ export const FOOD_MIN_FROM_HEAD = 60;
 // Math challenge — the protagonist. A correct answer is the dominant source of
 // length (and therefore of who eats whom), dwarfing food and rivalling a kill.
 export const CHALLENGE_INTERVAL_SECONDS = 12;
+export const CHALLENGE_ANSWER_DELAY_SECONDS = 3;
 export const CHALLENGE_FIRST_DELAY_SECONDS = 5;
 export const CHALLENGE_TIMEOUT_SECONDS = 18; // doubled — the countdown was stressing kids
 export const ANSWER_COUNT = 4;
@@ -166,12 +169,17 @@ export const WRONG_SHRINK_SEGMENTS = 1;
 // snake gets a moment to find its footing (and answer) before a big one strikes.
 export const SPAWN_GRACE_SECONDS = 3;
 
-// Math shooting — answering correctly earns a "shot" you can fire to kill another
-// snake. This makes the combat the kids love a REWARD for doing math (and a great
-// equalizer: a small snake that answers can take down a big hunter). The bolt is
-// much faster than a snake so a well-aimed shot connects.
+// Math shooting: a hit trims grown snakes and only finishes snakes already back
+// at their original size, so shots pressure the arena without deleting a long run.
 export const SHOTS_PER_CORRECT = 1;
 export const MAX_SHOTS = 3; // stockpile cap — earn, then spend
+export const SHOT_DAMAGE_FRACTION = 0.3;
+export const RAYS_PER_CORRECT = 1;
+export const MAX_RAYS = 2;
+export const RAY_SHRINK_SECONDS = 10;
+export const RAY_SPEED_MULTIPLIER = 0.8;
+export const RAY_RANGE = 640;
+export const CHALLENGE_SHIELD_SECONDS = 2;
 export const PROJECTILE_SPEED = 520; // px/s
 export const PROJECTILE_RADIUS = 9;
 export const PROJECTILE_RANGE_SECONDS = 1.1; // ~570px of reach before it fizzles
@@ -222,6 +230,7 @@ export function makeSimConfig(
     foodScore: FOOD_SCORE,
     foodMinFromHead: FOOD_MIN_FROM_HEAD,
     challengeIntervalSeconds: CHALLENGE_INTERVAL_SECONDS,
+    challengeAnswerDelaySeconds: CHALLENGE_ANSWER_DELAY_SECONDS,
     challengeFirstDelaySeconds: CHALLENGE_FIRST_DELAY_SECONDS,
     challengeTimeoutSeconds: CHALLENGE_TIMEOUT_SECONDS,
     answerCount: ANSWER_COUNT,
@@ -233,9 +242,16 @@ export function makeSimConfig(
     wrongShrinkSegments: WRONG_SHRINK_SEGMENTS,
     shotsPerCorrect: SHOTS_PER_CORRECT,
     maxShots: MAX_SHOTS,
+    shotDamageFraction: SHOT_DAMAGE_FRACTION,
+    raysPerCorrect: RAYS_PER_CORRECT,
+    maxRays: MAX_RAYS,
+    rayShrinkSeconds: RAY_SHRINK_SECONDS,
+    raySpeedMultiplier: RAY_SPEED_MULTIPLIER,
+    rayRange: RAY_RANGE,
     projectileSpeed: PROJECTILE_SPEED,
     projectileRadius: PROJECTILE_RADIUS,
     projectileRangeSeconds: PROJECTILE_RANGE_SECONDS,
+    challengeShieldSeconds: CHALLENGE_SHIELD_SECONDS,
     botTarget: BOT_TARGET,
     maxSnakes: MAX_SNAKES,
     aoiRadius: AOI_RADIUS,

@@ -9,6 +9,7 @@
 export class Speech {
   private supported = typeof window !== "undefined" && "speechSynthesis" in window;
   private voice: SpeechSynthesisVoice | null = null;
+  private unlocked = false;
 
   constructor() {
     if (!this.supported) return;
@@ -32,10 +33,26 @@ export class Speech {
     }
   }
 
+  /** Best-effort unlock for browsers that gate speech until user activation. */
+  unlock(): void {
+    if (!this.supported || this.unlocked) return;
+    this.unlocked = true;
+    try {
+      const u = new SpeechSynthesisUtterance(".");
+      u.lang = "pt-BR";
+      u.volume = 0;
+      if (this.voice) u.voice = this.voice;
+      window.speechSynthesis.speak(u);
+    } catch {
+      /* ignore */
+    }
+  }
+
   /** Speak `text` in Portuguese, cancelling anything still playing. */
   say(text: string, rate = 0.95): void {
     if (!this.supported) return;
     try {
+      this.unlocked = true;
       const u = new SpeechSynthesisUtterance(text);
       u.lang = "pt-BR";
       u.rate = rate;

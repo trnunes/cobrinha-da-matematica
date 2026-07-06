@@ -36,7 +36,7 @@ export interface NetSnake {
   heading: number;
   length: number;
   radius: number;
-  shielded: boolean; // spawn-protected (armored): can't be killed right now
+  shielded: boolean; // combat-protected right now
 }
 
 /** Compact orb (plain food or death-food). */
@@ -67,6 +67,7 @@ export interface SelfStats {
   bestStreak: number;
   kills: number;
   shots: number; // ammo earned by answering, ready to fire
+  rays: number; // shrink-ray charges earned by answering
   alive: boolean;
   deathReason: DeathReason | null;
 }
@@ -114,6 +115,8 @@ export type ClientMessage =
   | { t: "join"; name: string; level: LevelId; challengeKind: ChallengeKind }
   | { t: "steer"; angle: number }
   | { t: "fire" }
+  | { t: "ray" }
+  | { t: "answer"; answerId: number }
   | { t: "respawn" }
   | { t: "quit" };
 
@@ -160,7 +163,7 @@ export function arenaView(
       heading: s.heading,
       length: s.segmentCount,
       radius: s.snakeRadius,
-      shielded: s.spawnGrace > 0,
+      shielded: s.spawnGrace > 0 || s.challengeShield > 0,
     });
   }
 
@@ -191,7 +194,14 @@ export function arenaView(
         e.type === "kill" && (e.killerId === selfId || e.victimId === selfId);
       const isSelfShot =
         e.type === "shotHit" && (e.shooterId === selfId || e.victimId === selfId);
-      if (isSelf || isSelfKill || isSelfShot || near(e.x, e.y, cx, cy, r2)) events.push(e);
+      const isSelfBlockedShot =
+        e.type === "shotBlocked" && (e.shooterId === selfId || e.victimId === selfId);
+      const isSelfRay =
+        (e.type === "rayHit" || e.type === "rayBlocked") &&
+        (e.shooterId === selfId || e.victimId === selfId);
+      if (isSelf || isSelfKill || isSelfShot || isSelfBlockedShot || isSelfRay || near(e.x, e.y, cx, cy, r2)) {
+        events.push(e);
+      }
     } else if (!("id" in e) || e.id === selfId) {
       // Coordless events (e.g. this snake's challengeStart/expire) go only to it.
       events.push(e);
@@ -234,6 +244,7 @@ export function arenaView(
           bestStreak: self.bestStreak,
           kills: self.kills,
           shots: self.shots,
+          rays: self.rays,
           alive: self.alive,
           deathReason: self.deathReason,
         }

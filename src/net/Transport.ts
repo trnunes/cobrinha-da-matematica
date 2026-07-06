@@ -35,6 +35,12 @@ export interface Transport {
   /** Fire one math-shot (no-op server-side if the player has no ammo). */
   fire(): void;
 
+  /** Use one shrink-ray charge on the nearest eligible opponent. */
+  ray(): void;
+
+  /** Submit one clicked answer bubble as a simple button action. */
+  answer(answerId: number): void;
+
   /**
    * Advance local time by `dtMs`. LocalTransport steps the in-process arena here;
    * SocketTransport no-ops (snapshots arrive from the wire).

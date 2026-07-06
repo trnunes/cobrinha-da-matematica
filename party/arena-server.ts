@@ -82,6 +82,12 @@ export default class ArenaServer implements Party.Server {
       case "fire":
         this.arena.requestFire(sender.id);
         break;
+      case "ray":
+        this.arena.requestRay(sender.id);
+        break;
+      case "answer":
+        if (Number.isFinite(msg.answerId)) this.arena.requestAnswer(sender.id, msg.answerId);
+        break;
       case "respawn": {
         const me = this.players.get(sender.id);
         if (me) {

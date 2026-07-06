@@ -5,11 +5,32 @@
  */
 
 import { Rng } from "../rng";
-import type { ArenaState, DeathFood, Orb, SnakeState } from "../WorldState";
+import type { ArenaState, Orb, SnakeState } from "../WorldState";
 import { generateAnswerValues } from "./MathChallenge";
 import { generateLetterAnswers } from "./LetterChallenge";
 
 const TWO_PI = Math.PI * 2;
+
+function addDeathFoodAt(
+  arena: ArenaState,
+  x: number,
+  y: number,
+  colorIndex: number,
+  growth: number,
+  rng: Rng,
+  opts: { sourceId?: string; availableTick?: number } = {},
+): void {
+  const cfg = arena.config;
+  arena.deathFood.push({
+    id: arena.nextOrbId++,
+    x: x + rng.float(-6, 6),
+    y: y + rng.float(-6, 6),
+    radius: cfg.foodRadius * 1.6,
+    colorIndex: colorIndex % 5,
+    growth,
+    ...opts,
+  });
+}
 
 /** True if (x,y) is at least `min` away from every living head. */
 function clearOfHeads(arena: ArenaState, x: number, y: number, min: number): boolean {
@@ -128,16 +149,53 @@ export function scatterDeathFood(arena: ArenaState, snake: SnakeState, rng: Rng)
 
   const everyN = Math.max(1, Math.round(cfg.deathFoodSpacing / cfg.segmentSpacing));
   for (let i = 0; i < segs.length; i += everyN) {
-    const jitterX = rng.float(-6, 6);
-    const jitterY = rng.float(-6, 6);
-    const orb: DeathFood = {
-      id: arena.nextOrbId++,
-      x: segs[i].x + jitterX,
-      y: segs[i].y + jitterY,
-      radius: cfg.foodRadius * 1.6,
-      colorIndex: snake.colorIndex % 5,
-      growth: cfg.deathFoodGrowth,
-    };
-    arena.deathFood.push(orb);
+    addDeathFoodAt(arena, segs[i].x, segs[i].y, snake.colorIndex, cfg.deathFoodGrowth, rng);
+  }
+}
+
+/** Scatter only the tail mass removed by a shot. Total growth equals segmentsLost. */
+export function scatterShotLossFood(
+  arena: ArenaState,
+  snake: SnakeState,
+  segmentsLost: number,
+  shooterPos: { x: number; y: number } | null,
+  rng: Rng,
+): void {
+  const cfg = arena.config;
+  const segs = snake.segments;
+  if (segmentsLost <= 0 || segs.length === 0) return;
+
+  const opts = { sourceId: snake.id, availableTick: arena.tick + 1 };
+  const margin = cfg.foodRadius * 1.6 + 8;
+  const toShooterX = shooterPos ? shooterPos.x - snake.headX : -Math.cos(snake.heading);
+  const toShooterY = shooterPos ? shooterPos.y - snake.headY : -Math.sin(snake.heading);
+  const shooterDist = Math.max(1, Math.hypot(toShooterX, toShooterY));
+  const dirX = toShooterX / shooterDist;
+  const dirY = toShooterY / shooterDist;
+  const sideX = -dirY;
+  const sideY = dirX;
+  const minDropDist = cfg.snakeRadius * 8;
+  const dropDist = Math.max(minDropDist, shooterDist * 0.65);
+  const baseX = Math.max(margin, Math.min(cfg.worldWidth - margin, snake.headX + dirX * dropDist));
+  const baseY = Math.max(margin, Math.min(cfg.worldHeight - margin, snake.headY + dirY * dropDist));
+  let remaining = segmentsLost;
+  let idx = 0;
+
+  while (remaining > 0) {
+    const growth = Math.min(cfg.deathFoodGrowth, remaining);
+    const lane = idx - (Math.ceil(segmentsLost / cfg.deathFoodGrowth) - 1) / 2;
+    const towardShooter = rng.float(-10, 18);
+    const spread = lane * cfg.deathFoodSpacing * 0.65 + rng.float(-6, 6);
+    const x = Math.max(
+      margin,
+      Math.min(cfg.worldWidth - margin, baseX + dirX * towardShooter + sideX * spread),
+    );
+    const y = Math.max(
+      margin,
+      Math.min(cfg.worldHeight - margin, baseY + dirY * towardShooter + sideY * spread),
+    );
+    addDeathFoodAt(arena, x, y, snake.colorIndex, growth, rng, opts);
+    remaining -= growth;
+    idx++;
   }
 }

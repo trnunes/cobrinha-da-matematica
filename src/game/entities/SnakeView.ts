@@ -21,6 +21,7 @@ interface SnakeRender {
   eyes: Phaser.GameObjects.Image;
   halo: Phaser.GameObjects.Image | null;
   shield: Phaser.GameObjects.Image;
+  bodyShields: Phaser.GameObjects.Image[];
   shielded: boolean;
   label: Phaser.GameObjects.Text;
   bodies: Phaser.GameObjects.Image[];
@@ -82,6 +83,7 @@ export class SnakesView {
       eyes,
       halo: null,
       shield,
+      bodyShields: [],
       shielded: false,
       label,
       bodies: [],
@@ -186,10 +188,12 @@ export class SnakesView {
 
       const bodyCount = segs.length - 1;
       this.ensureBodies(r, bodyCount);
+      if (r.shielded) this.ensureBodyShields(r, bodyCount);
       for (let i = 1; i < segs.length; i++) {
         const prevSeg = psegs[Math.min(i, psegs.length - 1)] ?? segs[i];
         const p = interpPoint(prevSeg, segs[i], alpha);
         const sprite = r.bodies[i - 1];
+        const shield = r.bodyShields[i - 1];
         if (
           p.x < view.x - margin ||
           p.x > view.right + margin ||
@@ -197,13 +201,22 @@ export class SnakesView {
           p.y > view.bottom + margin
         ) {
           sprite.setVisible(false);
+          shield?.setVisible(false);
           continue;
         }
         sprite.setVisible(true);
         sprite.setPosition(p.x, p.y);
         sprite.setDepth(DEPTH.snakeBody + (segs.length - i));
+        if (r.shielded && shield) {
+          shield.setVisible(true);
+          shield.setPosition(p.x, p.y);
+          shield.rotation -= 0.018;
+        }
       }
       for (let j = bodyCount; j < r.bodies.length; j++) r.bodies[j].setVisible(false);
+      for (let j = r.shielded ? bodyCount : 0; j < r.bodyShields.length; j++) {
+        r.bodyShields[j].setVisible(false);
+      }
     }
   }
 
@@ -237,6 +250,18 @@ export class SnakesView {
     }
   }
 
+  private ensureBodyShields(r: SnakeRender, count: number): void {
+    while (r.bodyShields.length < count) {
+      const sprite = this.scene.add
+        .image(0, 0, TEXTURE.shield)
+        .setDepth(DEPTH.shield)
+        .setDisplaySize(this.bodySize * 1.55, this.bodySize * 1.55)
+        .setAlpha(0.72)
+        .setVisible(false);
+      r.bodyShields.push(sprite);
+    }
+  }
+
   private destroyRender(r: SnakeRender): void {
     r.head.destroy();
     r.eyes.destroy();
@@ -244,6 +269,7 @@ export class SnakesView {
     r.shield.destroy();
     r.label.destroy();
     for (const b of r.bodies) b.destroy();
+    for (const s of r.bodyShields) s.destroy();
   }
 
   destroy(): void {

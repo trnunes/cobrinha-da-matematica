@@ -12,28 +12,44 @@ export class AnswerBubbleView {
   private container: Phaser.GameObjects.Container;
   private image: Phaser.GameObjects.Image;
   private label: Phaser.GameObjects.Text;
+  private currentBubble: AnswerOrb | null = null;
   private currentId = -1;
 
-  constructor(private scene: Phaser.Scene) {
+  constructor(
+    private scene: Phaser.Scene,
+    private readonly onClick?: (bubble: AnswerOrb) => void,
+  ) {
     this.image = scene.add.image(0, 0, TEXTURE.bubble[0]);
     this.label = addText(scene, 0, 0, "", 40, PALETTE.number);
     this.container = scene.add.container(0, 0, [this.image, this.label]).setDepth(DEPTH.answer);
     this.container.setVisible(false);
+    this.container.on("pointerdown", (_pointer: Phaser.Input.Pointer, _x: number, _y: number, event: Phaser.Types.Input.EventData) => {
+      event.stopPropagation();
+      if (this.currentBubble) this.onClick?.(this.currentBubble);
+    });
   }
 
   update(bubble: AnswerOrb | undefined): void {
     if (!bubble) {
       this.container.setVisible(false);
+      this.container.disableInteractive();
+      this.currentBubble = null;
       this.currentId = -1;
       return;
     }
 
+    this.currentBubble = bubble;
     this.container.setVisible(true);
     this.container.setPosition(bubble.x, bubble.y);
 
     if (bubble.id !== this.currentId) {
       this.currentId = bubble.id;
       const diameter = bubble.radius * 2;
+      this.container.setSize(diameter, diameter);
+      this.container.setInteractive(
+        new Phaser.Geom.Circle(0, 0, bubble.radius),
+        Phaser.Geom.Circle.Contains,
+      );
       this.image.setTexture(TEXTURE.bubble[bubble.colorIndex % TEXTURE.bubble.length]);
       this.image.setDisplaySize(diameter, diameter);
       this.label.setText(bubble.label);

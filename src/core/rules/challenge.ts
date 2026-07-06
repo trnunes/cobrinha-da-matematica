@@ -31,10 +31,10 @@ export function startSnakeChallenge(arena: ArenaState, snake: SnakeState, rng: R
 }
 
 /** End this snake's challenge and schedule its next one. */
-export function endSnakeChallenge(arena: ArenaState, snake: SnakeState): void {
+export function endSnakeChallenge(arena: ArenaState, snake: SnakeState, delaySeconds = arena.config.challengeIntervalSeconds): void {
   snake.challengePhase = "idle";
   snake.challenge = null;
-  snake.challengeTimer = arena.config.challengeIntervalSeconds;
+  snake.challengeTimer = delaySeconds;
   snake.answers = [];
   snake.answered = false;
 }
@@ -70,6 +70,8 @@ export function resolveAnswer(arena: ArenaState, snake: SnakeState, index: numbe
     snake.score += gained;
     snake.segmentCount += cfg.correctBoostSegments;
     snake.shots = Math.min(cfg.maxShots, snake.shots + cfg.shotsPerCorrect);
+    snake.rays = Math.min(cfg.maxRays, snake.rays + cfg.raysPerCorrect);
+    snake.challengeShield = Math.max(snake.challengeShield, cfg.challengeShieldSeconds);
 
     if (snake.correct % cfg.speedIncreaseEvery === 0) {
       const next = Math.min(snake.maxSpeed, snake.speed + cfg.speedIncreaseAmount);
@@ -102,6 +104,5 @@ export function resolveAnswer(arena: ArenaState, snake: SnakeState, index: numbe
     });
   }
 
-  snake.answered = true;
-  snake.answers = [];
+  endSnakeChallenge(arena, snake, cfg.challengeAnswerDelaySeconds);
 }

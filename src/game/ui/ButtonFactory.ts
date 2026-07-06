@@ -70,10 +70,13 @@ export function createButton(scene: Phaser.Scene, opts: ButtonOptions): Button {
 
   container.on("pointerover", () => redraw(1.03, true));
   container.on("pointerout", () => redraw(1, false));
-  container.on("pointerdown", () => redraw(0.95, true));
+  container.on("pointerdown", (_pointer: Phaser.Input.Pointer, _x: number, _y: number, event: Phaser.Types.Input.EventData) => {
+    event.stopPropagation();
+    redraw(0.95, true);
+    opts.onClick();
+  });
   container.on("pointerup", () => {
     redraw(1.03, true);
-    opts.onClick();
   });
 
   return {

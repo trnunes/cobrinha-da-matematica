@@ -18,13 +18,24 @@ export interface FireCommand {
   type: "fire";
 }
 
+/** Use one shrink-ray charge on the nearest eligible opponent. */
+export interface RayCommand {
+  type: "ray";
+}
+
+/** Pick one active answer orb directly, used by button-style answer input. */
+export interface AnswerCommand {
+  type: "answer";
+  answerId: number;
+}
+
 /** Reserved for v2 (sprint/boost). Accepted but currently ignored by the sim. */
 export interface BoostCommand {
   type: "boost";
   active: boolean;
 }
 
-export type Command = SteerCommand | FireCommand | BoostCommand;
+export type Command = SteerCommand | FireCommand | RayCommand | AnswerCommand | BoostCommand;
 
 /**
  * What the simulation consumes each tick: the latest steer heading per snake id.
@@ -38,3 +49,9 @@ export type SteerInputs = Record<string, number>;
  * held state like steer): being present means "spend one shot now".
  */
 export type FireInputs = ReadonlySet<string>;
+
+/** Snake ids that pressed RAY this tick. */
+export type RayInputs = ReadonlySet<string>;
+
+/** Latest clicked answer id per snake for this tick. */
+export type AnswerInputs = ReadonlyMap<string, number>;

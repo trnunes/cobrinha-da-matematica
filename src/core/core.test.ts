@@ -24,6 +24,7 @@ import { computeStars, streakMultiplier } from "./rules/scoring";
 import { isSelfHit, resolveSnakeCollisions } from "./rules/collision";
 import { resolveAnswer } from "./rules/challenge";
 import { recomputeSegments, seedTrail } from "./rules/movement";
+import { updateBots } from "./rules/bots";
 
 function makeConfig(over: Partial<SimConfig> = {}): SimConfig {
   return {
@@ -50,6 +51,7 @@ function makeConfig(over: Partial<SimConfig> = {}): SimConfig {
     foodMinFromHead: 60,
     challengeKind: "math",
     challengeIntervalSeconds: 12,
+    challengeAnswerDelaySeconds: 3,
     challengeFirstDelaySeconds: 2,
     challengeTimeoutSeconds: 9,
     answerCount: 4,
@@ -61,9 +63,16 @@ function makeConfig(over: Partial<SimConfig> = {}): SimConfig {
     wrongShrinkSegments: 1,
     shotsPerCorrect: 1,
     maxShots: 3,
+    shotDamageFraction: 0.3,
+    raysPerCorrect: 1,
+    maxRays: 2,
+    rayShrinkSeconds: 10,
+    raySpeedMultiplier: 0.8,
+    rayRange: 640,
     projectileSpeed: 520,
     projectileRadius: 9,
     projectileRangeSeconds: 1.1,
+    challengeShieldSeconds: 2,
     botTarget: 0,
     maxSnakes: 24,
     aoiRadius: 1500,
@@ -250,9 +259,12 @@ describe("per-snake challenge", () => {
     snake.headY = correct.y;
     stepArena(arena, DT, {});
     expect(snake.segmentCount).toBe(before + SOLO.correctBoostSegments);
+    expect(snake.challengeShield).toBe(SOLO.challengeShieldSeconds);
     expect(snake.correct).toBe(1);
     expect(snake.score).toBe(SOLO.correctBaseScore);
-    expect(snake.answered).toBe(true);
+    expect(snake.challengePhase).toBe("idle");
+    expect(snake.challengeTimer).toBeCloseTo(SOLO.challengeAnswerDelaySeconds, 1);
+    expect(snake.answers).toHaveLength(0);
 
     const arena2 = createArena(SOLO, "praticando", 4);
     const s2 = addHuman(arena2, "p1", "Eu");
@@ -267,6 +279,47 @@ describe("per-snake challenge", () => {
     expect(s2.correct).toBe(0);
     expect(s2.streak).toBe(0);
     expect(s2.segmentCount).toBe(SOLO.startSegments - SOLO.wrongShrinkSegments);
+    expect(s2.challengePhase).toBe("idle");
+    expect(s2.challengeTimer).toBeCloseTo(SOLO.challengeAnswerDelaySeconds, 1);
+  });
+
+  it("a resolved answer schedules the next challenge after a short delay", () => {
+    const arena = createArena(SOLO, "praticando", 13);
+    const snake = addHuman(arena, "p1", "Eu");
+    runUntil(arena, () => snake.challengePhase === "active");
+    arena.food = [];
+    snake.speed = 0;
+    const correct = snake.answers.find((a) => a.isCorrect)!;
+    snake.headX = correct.x;
+    snake.headY = correct.y;
+    stepArena(arena, DT, {});
+
+    expect(snake.challengePhase).toBe("idle");
+    expect(snake.challengeTimer).toBeCloseTo(SOLO.challengeAnswerDelaySeconds, 1);
+
+    run(arena, Math.ceil(SOLO.challengeAnswerDelaySeconds / DT) + 1);
+    expect(snake.challengePhase).toBe("active");
+    expect(snake.answers).toHaveLength(SOLO.answerCount);
+  });
+
+  it("a clicked answer resolves directly without driving into the orb", () => {
+    const arena = createArena(SOLO, "praticando", 21);
+    const snake = addHuman(arena, "p1", "Eu");
+    runUntil(arena, () => snake.challengePhase === "active");
+    arena.food = [];
+    snake.speed = 0;
+    const correct = snake.answers.find((a) => a.isCorrect)!;
+    const before = snake.segmentCount;
+    const startX = snake.headX;
+    const startY = snake.headY;
+
+    stepArena(arena, DT, {}, new Set(), new Set(), new Map([["p1", correct.id]]));
+
+    expect(snake.headX).toBe(startX);
+    expect(snake.headY).toBe(startY);
+    expect(snake.segmentCount).toBe(before + SOLO.correctBoostSegments);
+    expect(snake.correct).toBe(1);
+    expect(snake.challengePhase).toBe("idle");
   });
 });
 
@@ -309,6 +362,7 @@ describe("letters challenge (phonics)", () => {
     expect(snake.correct).toBe(1);
     expect(snake.segmentCount).toBe(before + cfg.correctBoostSegments);
     expect(snake.shots).toBe(cfg.shotsPerCorrect);
+    expect(snake.rays).toBe(cfg.raysPerCorrect);
   });
 });
 
@@ -429,6 +483,38 @@ describe("snake-vs-snake collisions", () => {
     expect(wall.alive).toBe(true); // it never rammed anyone
   });
 
+  it("a spawn-protected snake cannot kill another snake by appearing too close", () => {
+    const cfg = makeConfig({ spawnGraceSeconds: 3, foodTarget: 0, botTarget: 0 });
+    const arena = createArena(cfg, "comecando", 8);
+    const rng = new Rng(arena.rngState);
+    const existing = createSnake(arena, { id: "existing", name: "E", isBot: false }, rng);
+    const fresh = createSnake(arena, { id: "fresh", name: "F", isBot: false }, rng);
+    arena.snakes.push(existing, fresh);
+
+    existing.speed = 0;
+    existing.spawnGrace = 0;
+    existing.headX = 1000;
+    existing.headY = 1000;
+    existing.heading = 0;
+    existing.targetHeading = 0;
+    seedTrail(existing, cfg);
+    recomputeSegments(existing, cfg);
+
+    fresh.speed = 0;
+    fresh.spawnGrace = 3;
+    fresh.headX = existing.headX;
+    fresh.headY = existing.headY;
+    fresh.heading = Math.PI;
+    fresh.targetHeading = Math.PI;
+    seedTrail(fresh, cfg);
+    recomputeSegments(fresh, cfg);
+
+    stepArena(arena, DT, {});
+
+    expect(existing.alive).toBe(true);
+    expect(fresh.alive).toBe(true);
+  });
+
   it("a dead snake scatters into death-food", () => {
     const arena = createArena(makeConfig(), "comecando", 8); // deadly walls, no bots
     const snake = addHuman(arena, "p1", "Eu");
@@ -465,8 +551,10 @@ describe("math shooting", () => {
 
     eatCorrect();
     expect(s.shots).toBe(SOLO.shotsPerCorrect);
+    expect(s.rays).toBe(SOLO.raysPerCorrect);
     for (let i = 0; i < 10; i++) eatCorrect();
     expect(s.shots).toBe(SOLO.maxShots); // can't hoard past the cap
+    expect(s.rays).toBe(SOLO.maxRays);
   });
 
   it("firing spends a shot and launches a bolt; no ammo does nothing", () => {
@@ -484,7 +572,122 @@ describe("math shooting", () => {
     expect(a.shots).toBe(1); // one spent
   });
 
-  it("a bolt kills an enemy and credits the shooter, never its owner", () => {
+  it("a ray shrinks the nearest enemy to screw-size and restores after 10s", () => {
+    const cfg = makeConfig({
+      botTarget: 0,
+      foodTarget: 0,
+      spawnGraceSeconds: 0,
+      challengeFirstDelaySeconds: 999,
+      challengeIntervalSeconds: 999,
+      collision: { wallMode: "soft", selfCollision: false, neckGraceSegments: 8 },
+    });
+    const arena = createArena(cfg, "comecando", 12);
+    const rng = new Rng(arena.rngState);
+    const a = createSnake(arena, { id: "a", name: "A", isBot: false }, rng);
+    const b = createSnake(arena, { id: "b", name: "B", isBot: false }, rng);
+    arena.snakes.push(a, b);
+    a.speed = 0;
+    b.speed = 120;
+    a.spawnGrace = 0;
+    b.spawnGrace = 0;
+    a.headX = 1000;
+    a.headY = 1000;
+    b.headX = 1200;
+    b.headY = 1000;
+    b.heading = 0;
+    b.targetHeading = 0;
+    b.segmentCount = 20;
+    seedTrail(b, cfg);
+    recomputeSegments(b, cfg);
+    a.rays = 1;
+    const beforeX = b.headX;
+
+    stepArena(arena, DT, {}, new Set(), new Set(["a"]));
+
+    expect(a.rays).toBe(0);
+    expect(b.alive).toBe(true);
+    expect(b.segmentCount).toBe(cfg.minSegments);
+    expect(b.raySpeedMultiplier).toBe(cfg.raySpeedMultiplier);
+    expect(b.headX - beforeX).toBeCloseTo(b.speed * cfg.raySpeedMultiplier * DT, 6);
+    expect(b.rayShrinkTimer).toBeGreaterThan(cfg.rayShrinkSeconds - DT - 0.001);
+    expect(b.rayShrinkTimer).toBeLessThanOrEqual(cfg.rayShrinkSeconds);
+    expect(b.rayRestoreSegments).toBe(20);
+    expect(arena.events).toContainEqual(
+      expect.objectContaining({
+        type: "rayHit",
+        shooterId: "a",
+        victimId: "b",
+        lost: 15,
+        fromX: expect.any(Number),
+        fromY: expect.any(Number),
+      }),
+    );
+
+    run(arena, Math.ceil(cfg.rayShrinkSeconds / DT) + 1);
+    expect(b.segmentCount).toBe(20);
+    expect(b.rayShrinkTimer).toBe(0);
+    expect(b.rayRestoreSegments).toBeNull();
+    expect(b.raySpeedMultiplier).toBe(1);
+  });
+
+  it("a ray does not spend a charge when there is no target in range", () => {
+    const cfg = makeConfig({ botTarget: 0, foodTarget: 0, spawnGraceSeconds: 0 });
+    const arena = createArena(cfg, "comecando", 13);
+    const rng = new Rng(arena.rngState);
+    const a = createSnake(arena, { id: "a", name: "A", isBot: false }, rng);
+    arena.snakes.push(a);
+    a.speed = 0;
+    a.spawnGrace = 0;
+    a.headX = 1000;
+    a.headY = 1000;
+    a.rays = 1;
+
+    stepArena(arena, DT, {}, new Set(), new Set(["a"]));
+
+    expect(a.rays).toBe(1);
+    expect(arena.events.some((e) => e.type === "rayHit" || e.type === "rayBlocked")).toBe(false);
+  });
+
+  it("a shield blocks a ray and consumes the charge", () => {
+    const cfg = makeConfig({ botTarget: 0, foodTarget: 0, spawnGraceSeconds: 0 });
+    const arena = createArena(cfg, "comecando", 14);
+    const rng = new Rng(arena.rngState);
+    const a = createSnake(arena, { id: "a", name: "A", isBot: false }, rng);
+    const b = createSnake(arena, { id: "b", name: "B", isBot: false }, rng);
+    arena.snakes.push(a, b);
+    for (const s of [a, b]) {
+      s.speed = 0;
+      s.spawnGrace = 0;
+    }
+    a.headX = 1000;
+    a.headY = 1000;
+    b.headX = 1200;
+    b.headY = 1000;
+    b.heading = 0;
+    b.targetHeading = 0;
+    b.segmentCount = 20;
+    b.challengeShield = cfg.challengeShieldSeconds;
+    seedTrail(b, cfg);
+    recomputeSegments(b, cfg);
+    a.rays = 1;
+
+    stepArena(arena, DT, {}, new Set(), new Set(["a"]));
+
+    expect(a.rays).toBe(0);
+    expect(b.alive).toBe(true);
+    expect(b.segmentCount).toBe(20);
+    expect(arena.events).toContainEqual(
+      expect.objectContaining({
+        type: "rayBlocked",
+        shooterId: "a",
+        victimId: "b",
+        fromX: expect.any(Number),
+        fromY: expect.any(Number),
+      }),
+    );
+  });
+
+  it("a bolt trims 30% from a grown enemy and scatters the lost mass near the shooter", () => {
     const cfg = makeConfig({ botTarget: 0, foodTarget: 0, spawnGraceSeconds: 0 });
     const arena = createArena(cfg, "comecando", 3);
     const rng = new Rng(arena.rngState);
@@ -500,6 +703,132 @@ describe("math shooting", () => {
     a.heading = 0; // facing +x, straight at b
     b.headX = 1300;
     b.headY = 1000;
+    b.heading = 0;
+    b.targetHeading = 0;
+    b.segmentCount = 20;
+    seedTrail(b, cfg);
+    recomputeSegments(b, cfg);
+    a.shots = 1;
+
+    stepArena(arena, DT, {}, new Set(["a"]));
+    for (let i = 0; i < 40 && b.segmentCount === 20; i++) stepArena(arena, DT, {});
+
+    expect(b.alive).toBe(true);
+    expect(b.deathReason).toBeNull();
+    expect(b.segmentCount).toBe(14);
+    expect(a.alive).toBe(true);
+    expect(a.kills).toBe(0);
+    expect(arena.deathFood.reduce((sum, o) => sum + o.growth, 0)).toBe(6);
+    expect(arena.deathFood.every((o) => o.sourceId === "b")).toBe(true);
+    expect(arena.deathFood.every((o) => o.availableTick !== undefined && o.availableTick <= arena.tick)).toBe(true);
+    expect(
+      arena.deathFood.every(
+        (o) =>
+          Math.hypot(o.x - a.headX, o.y - a.headY) <
+            Math.hypot(o.x - b.headX, o.y - b.headY) &&
+          Math.hypot(o.x - b.headX, o.y - b.headY) > cfg.snakeRadius * 5,
+      ),
+    ).toBe(true);
+    expect(arena.events).toContainEqual(
+      expect.objectContaining({ type: "shotHit", shooterId: "a", victimId: "b", lost: 6, killed: false }),
+    );
+  });
+
+  it("shot-trimmed mass is food for other snakes, not for the snake that lost it", () => {
+    const cfg = makeConfig({ botTarget: 0, foodTarget: 0, spawnGraceSeconds: 0 });
+    const arena = createArena(cfg, "comecando", 3);
+    const rng = new Rng(arena.rngState);
+    const a = createSnake(arena, { id: "a", name: "A", isBot: false }, rng);
+    const b = createSnake(arena, { id: "b", name: "B", isBot: false }, rng);
+    const c = createSnake(arena, { id: "c", name: "C", isBot: false }, rng);
+    arena.snakes.push(a, b, c);
+    for (const s of [a, b, c]) {
+      s.speed = 0;
+      s.spawnGrace = 0;
+    }
+    a.headX = 1000;
+    a.headY = 1000;
+    a.heading = 0;
+    b.headX = 1300;
+    b.headY = 1000;
+    b.heading = 0;
+    b.targetHeading = 0;
+    b.segmentCount = 20;
+    seedTrail(b, cfg);
+    recomputeSegments(b, cfg);
+    c.headX = 200;
+    c.headY = 200;
+    a.shots = 1;
+
+    stepArena(arena, DT, {}, new Set(["a"]));
+    for (let i = 0; i < 40 && arena.deathFood.length === 0; i++) stepArena(arena, DT, {});
+
+    const dropped = arena.deathFood[0];
+    expect(dropped.sourceId).toBe("b");
+
+    b.headX = dropped.x;
+    b.headY = dropped.y;
+    stepArena(arena, DT, {});
+    expect(arena.deathFood).toContain(dropped);
+    expect(b.segmentCount).toBe(14);
+
+    b.headX = 1500;
+    b.headY = 1500;
+    c.headX = dropped.x;
+    c.headY = dropped.y;
+    const before = c.segmentCount;
+    stepArena(arena, DT, {});
+    expect(arena.deathFood).not.toContain(dropped);
+    expect(c.segmentCount).toBe(before + dropped.growth);
+  });
+
+  it("bots do not chase their own shot-trimmed mass", () => {
+    const cfg = makeConfig({ botTarget: 0, foodTarget: 0 });
+    const arena = createArena(cfg, "comecando", 6);
+    const rng = new Rng(arena.rngState);
+    const bot = createSnake(arena, { id: "bot", name: "Bot", isBot: true }, rng);
+    arena.snakes.push(bot);
+    bot.headX = 800;
+    bot.headY = 800;
+    bot.heading = 0;
+    bot.targetHeading = 0;
+    bot.botTimer = 999;
+    bot.botWanderHeading = 1.23;
+    arena.deathFood.push({
+      id: arena.nextOrbId++,
+      x: 900,
+      y: 800,
+      radius: cfg.foodRadius * 1.6,
+      colorIndex: bot.colorIndex,
+      growth: cfg.deathFoodGrowth,
+      sourceId: bot.id,
+      availableTick: arena.tick,
+    });
+
+    updateBots(arena, DT, rng);
+
+    expect(bot.targetHeading).toBe(bot.botWanderHeading);
+  });
+
+  it("a bolt kills an enemy that is still at original size", () => {
+    const cfg = makeConfig({ botTarget: 0, foodTarget: 0, spawnGraceSeconds: 0 });
+    const arena = createArena(cfg, "comecando", 3);
+    const rng = new Rng(arena.rngState);
+    const a = createSnake(arena, { id: "a", name: "A", isBot: false }, rng);
+    const b = createSnake(arena, { id: "b", name: "B", isBot: false }, rng);
+    arena.snakes.push(a, b);
+    for (const s of [a, b]) {
+      s.speed = 0;
+      s.spawnGrace = 0;
+    }
+    a.headX = 1000;
+    a.headY = 1000;
+    a.heading = 0;
+    b.headX = 1300;
+    b.headY = 1000;
+    b.segmentCount = cfg.startSegments;
+    seedTrail(b, cfg);
+    recomputeSegments(b, cfg);
     a.shots = 1;
 
     stepArena(arena, DT, {}, new Set(["a"]));
@@ -507,8 +836,10 @@ describe("math shooting", () => {
 
     expect(b.alive).toBe(false);
     expect(b.deathReason).toBe("shot");
-    expect(a.alive).toBe(true);
     expect(a.kills).toBe(1);
+    expect(arena.events).toContainEqual(
+      expect.objectContaining({ type: "shotHit", shooterId: "a", victimId: "b", killed: true }),
+    );
   });
 
   it("spawn grace blocks a bolt", () => {
@@ -532,6 +863,39 @@ describe("math shooting", () => {
 
     expect(b.alive).toBe(true); // shielded
     expect(a.kills).toBe(0);
+  });
+
+  it("challenge shield blocks a bolt and then expires", () => {
+    const cfg = makeConfig({ botTarget: 0, foodTarget: 0, spawnGraceSeconds: 0 });
+    const arena = createArena(cfg, "comecando", 3);
+    const rng = new Rng(arena.rngState);
+    const a = createSnake(arena, { id: "a", name: "A", isBot: false }, rng);
+    const b = createSnake(arena, { id: "b", name: "B", isBot: false }, rng);
+    arena.snakes.push(a, b);
+    for (const s of [a, b]) s.speed = 0;
+    a.headX = 1000;
+    a.headY = 1000;
+    a.heading = 0;
+    b.headX = 1300;
+    b.headY = 1000;
+    b.segmentCount = 20;
+    b.challengeShield = cfg.challengeShieldSeconds;
+    seedTrail(b, cfg);
+    recomputeSegments(b, cfg);
+    a.shots = 1;
+
+    stepArena(arena, DT, {}, new Set(["a"]));
+    for (let i = 0; i < 40 && arena.projectiles.length > 0; i++) stepArena(arena, DT, {});
+
+    expect(b.alive).toBe(true);
+    expect(b.segmentCount).toBe(20);
+    expect(a.kills).toBe(0);
+    expect(arena.events).toContainEqual(
+      expect.objectContaining({ type: "shotBlocked", shooterId: "a", victimId: "b" }),
+    );
+
+    run(arena, Math.ceil(cfg.challengeShieldSeconds / DT) + 1);
+    expect(b.challengeShield).toBe(0);
   });
 
   it("a bolt fizzles after its range with no target", () => {

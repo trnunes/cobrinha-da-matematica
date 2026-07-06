@@ -40,7 +40,7 @@ function dist(a: Point, b: Point): number {
 /** Turn toward target heading and advance the head (wall handling happens after). */
 export function advanceSnake(snake: SnakeState, cfg: SimConfig, dt: number): void {
   snake.heading = turnToward(snake.heading, snake.targetHeading, cfg.turnRate * dt);
-  const step = snake.speed * dt;
+  const step = snake.speed * snake.raySpeedMultiplier * dt;
   snake.headX += Math.cos(snake.heading) * step;
   snake.headY += Math.sin(snake.heading) * step;
 }

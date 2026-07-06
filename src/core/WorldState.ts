@@ -59,6 +59,7 @@ export interface SimConfig {
   // Periodic challenge
   challengeKind: ChallengeKind; // "math" (default) or "letters" (phonics)
   challengeIntervalSeconds: number; // idle gap between challenges
+  challengeAnswerDelaySeconds: number; // short gap after a resolved answer
   challengeFirstDelaySeconds: number;
   challengeTimeoutSeconds: number; // time to answer before the orbs fade
   answerCount: number;
@@ -69,12 +70,19 @@ export interface SimConfig {
   correctBaseScore: number;
   wrongShrinkSegments: number; // gentle penalty
 
-  // Math shooting — a correct answer earns a shot the snake can fire to kill another.
+  // Math shooting — a correct answer earns a shot the snake can fire at another.
   shotsPerCorrect: number; // ammo granted per correct answer
   maxShots: number; // stockpile cap (can't hoard)
+  shotDamageFraction: number; // fraction of body lost when a bolt hits a grown snake
+  raysPerCorrect: number; // shrink-ray charges granted per correct answer
+  maxRays: number; // stockpile cap for shrink rays
+  rayShrinkSeconds: number; // how long the ray keeps the snake at screw-size
+  raySpeedMultiplier: number; // movement multiplier while the ray effect is active
+  rayRange: number; // max distance for instant shrink ray target selection
   projectileSpeed: number; // px/s (well above snake speed so it catches up)
   projectileRadius: number;
   projectileRangeSeconds: number; // lifetime before it fizzles (range = speed × this)
+  challengeShieldSeconds: number; // correct-answer protection duration
 
   // Multiplayer arena
   botTarget: number; // keep at least this many snakes alive (humans + bots)
@@ -108,9 +116,11 @@ export interface AnswerOrb extends Orb {
 /** Special food dropped by a dead snake — worth more growth than plain food. */
 export interface DeathFood extends Orb {
   growth: number;
+  sourceId?: string; // when set, that snake cannot eat this mass back
+  availableTick?: number; // lets newly dropped mass appear before it can be eaten
 }
 
-/** A flying shot earned by answering a math challenge correctly. Kills on contact. */
+/** A flying shot earned by answering a math challenge correctly. */
 export interface Projectile {
   id: number;
   ownerId: string;
@@ -160,7 +170,12 @@ export interface SnakeState {
   alive: boolean;
   deathReason: DeathReason | null;
   spawnGrace: number; // seconds of spawn protection remaining (0 = vulnerable)
+  challengeShield: number; // seconds of correct-answer shield remaining (0 = vulnerable)
   shots: number; // earned-by-math ammo, ready to fire
+  rays: number; // earned shrink-ray charges, ready to use
+  rayShrinkTimer: number; // seconds left in the temporary shrink effect
+  rayRestoreSegments: number | null; // size to restore to when the effect ends
+  raySpeedMultiplier: number; // speed multiplier while the temporary shrink effect is active
 
   // Scoring (per snake).
   score: number;
@@ -204,7 +219,27 @@ export type SimEvent =
   | { type: "speedUp"; id: string; speed: number }
   | { type: "kill"; killerId: string; victimId: string; x: number; y: number }
   | { type: "fire"; id: string; x: number; y: number; heading: number }
-  | { type: "shotHit"; shooterId: string; victimId: string; x: number; y: number }
+  | { type: "shotHit"; shooterId: string; victimId: string; x: number; y: number; lost: number; killed: boolean }
+  | { type: "shotBlocked"; shooterId: string; victimId: string; x: number; y: number }
+  | {
+      type: "rayHit";
+      shooterId: string;
+      victimId: string;
+      fromX: number;
+      fromY: number;
+      x: number;
+      y: number;
+      lost: number;
+    }
+  | {
+      type: "rayBlocked";
+      shooterId: string;
+      victimId: string;
+      fromX: number;
+      fromY: number;
+      x: number;
+      y: number;
+    }
   | { type: "dead"; id: string; reason: DeathReason; x: number; y: number };
 
 export interface ArenaState {

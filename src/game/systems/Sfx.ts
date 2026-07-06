@@ -59,6 +59,15 @@ export class Sfx {
     this.tone(ctx, "triangle", 900, 180, ctx.currentTime, 0.15, 0.26);
   }
 
+  /** Bright zap for the shrink ray. */
+  ray(): void {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    this.tone(ctx, "sawtooth", 1700, 420, t, 0.09, 0.16);
+    this.tone(ctx, "triangle", 900, 240, t + 0.015, 0.08, 0.08);
+  }
+
   /** Impact — a filtered noise burst + low thump when a bolt connects. */
   hit(): void {
     const ctx = this.ensure();
