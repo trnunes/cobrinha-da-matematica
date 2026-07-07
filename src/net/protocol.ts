@@ -18,6 +18,7 @@ import type {
   ArenaState,
   ChallengeKind,
   ChallengePhase,
+  DeathDebug,
   DeathReason,
   LevelId,
   SimConfig,
@@ -70,6 +71,7 @@ export interface SelfStats {
   rays: number; // shrink-ray charges earned by answering
   alive: boolean;
   deathReason: DeathReason | null;
+  deathDebug: DeathDebug | null;
 }
 
 export interface ChallengeView {
@@ -247,6 +249,7 @@ export function arenaView(
           rays: self.rays,
           alive: self.alive,
           deathReason: self.deathReason,
+          deathDebug: self.deathDebug,
         }
       : null,
     challenge: {

@@ -24,7 +24,7 @@ export interface GameStartData {
   /** Online = real multiplayer via PartyKit; offline = local arena with bots. */
   online: boolean;
   name: string;
-  /** Periodic challenge type: math (default) or letters (phonics). */
+  /** Periodic challenge type: math (default), letters (phonics), or english. */
   challengeKind?: ChallengeKind;
 }
 
@@ -34,7 +34,7 @@ export interface GameOverData {
   collision: CollisionConfig;
   online: boolean;
   name: string;
-  /** Challenge type, so "Jogar de novo" replays the same mode (e.g. letters). */
+  /** Challenge type, so "Jogar de novo" replays the same mode. */
   challengeKind: ChallengeKind;
   score: number;
   length: number;

@@ -5,7 +5,8 @@
  */
 
 import { Rng } from "../rng";
-import type { ArenaState, Orb, SnakeState } from "../WorldState";
+import type { ArenaState, Orb, SimConfig, SnakeState } from "../WorldState";
+import { generateEnglishAnswers } from "./EnglishChallenge";
 import { generateAnswerValues } from "./MathChallenge";
 import { generateLetterAnswers } from "./LetterChallenge";
 
@@ -77,6 +78,13 @@ export function ensureFood(arena: ArenaState, rng: Rng): void {
   }
 }
 
+export function answerCountForSnake(snake: SnakeState, cfg: SimConfig): number {
+  if (snake.challengeKind !== "english") return cfg.answerCount;
+  const step = Math.max(1, cfg.englishCorrectsPerExtraOption);
+  const extra = Math.floor(snake.streak / step);
+  return Math.min(cfg.englishMaxAnswerCount, cfg.englishMinAnswerCount + extra);
+}
+
 /** Place this snake's answer orbs in a ring around its head (always reachable). */
 export function spawnAnswersForSnake(arena: ArenaState, snake: SnakeState, rng: Rng): void {
   const cfg = arena.config;
@@ -86,9 +94,12 @@ export function spawnAnswersForSnake(arena: ArenaState, snake: SnakeState, rng: 
     return;
   }
 
+  const count = answerCountForSnake(snake, cfg);
   const labels =
     challenge.kind === "letters"
-      ? generateLetterAnswers(challenge, cfg.answerCount, rng)
+      ? generateLetterAnswers(challenge, count, rng)
+      : challenge.kind === "english"
+        ? generateEnglishAnswers(challenge, count, rng)
       : generateAnswerValues(challenge, cfg.answerCount, rng).map(String);
   const margin = cfg.answerRadius + 6;
   const minX = margin;

@@ -54,7 +54,15 @@ export class AnswerBubbleView {
       this.image.setDisplaySize(diameter, diameter);
       this.label.setText(bubble.label);
       this.label.setColor(css(PALETTE.number));
-      this.label.setFontSize(Math.round(bubble.radius * 0.92));
+      const labelSize =
+        bubble.label.length <= 2
+          ? 0.92
+          : bubble.label.length <= 4
+            ? 0.72
+            : bubble.label.length <= 6
+              ? 0.56
+              : 0.46;
+      this.label.setFontSize(Math.round(bubble.radius * labelSize));
 
       this.scene.tweens.killTweensOf(this.container);
       this.container.setScale(0.2);

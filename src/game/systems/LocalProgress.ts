@@ -3,7 +3,7 @@
  * Corruption-safe: bad/old/blocked storage degrades to "no record" instead of
  * crashing. No real identity is stored (LGPD-clean, §12) — just scores.
  */
-import type { LevelId } from "../../core/WorldState";
+import type { ChallengeKind, LevelId } from "../../core/WorldState";
 import { STORAGE_KEY } from "../constants";
 
 export interface BestRecord {
@@ -16,10 +16,11 @@ export interface BestRecord {
 
 interface ProgressData {
   version: 1;
-  bests: Partial<Record<LevelId, BestRecord>>;
+  bests: Partial<Record<string, BestRecord>>;
 }
 
 const LEVEL_IDS: LevelId[] = ["comecando", "praticando", "desafio"];
+const KINDS: ChallengeKind[] = ["math", "letters", "english"];
 
 function num(v: unknown): number {
   return typeof v === "number" && Number.isFinite(v) ? v : 0;
@@ -27,6 +28,10 @@ function num(v: unknown): number {
 
 function empty(): ProgressData {
   return { version: 1, bests: {} };
+}
+
+function keyFor(level: LevelId, kind: ChallengeKind): string {
+  return `${kind}:${level}`;
 }
 
 function load(): ProgressData {
@@ -39,18 +44,22 @@ function load(): ProgressData {
     if (!bestsRaw || typeof bestsRaw !== "object") return empty();
 
     const bests: ProgressData["bests"] = {};
-    for (const id of LEVEL_IDS) {
-      const b = (bestsRaw as Record<string, unknown>)[id];
-      if (b && typeof b === "object") {
-        const rec = b as Record<string, unknown>;
-        bests[id] = {
-          length: num(rec.length),
-          score: num(rec.score),
-          stars: num(rec.stars),
-          bestStreak: num(rec.bestStreak),
-          accuracy: num(rec.accuracy),
-        };
-      }
+    const rawBests = bestsRaw as Record<string, unknown>;
+    const keys = [
+      ...LEVEL_IDS,
+      ...KINDS.flatMap((kind) => LEVEL_IDS.map((level) => keyFor(level, kind))),
+    ];
+    for (const key of keys) {
+      const b = rawBests[key];
+      if (!b || typeof b !== "object") continue;
+      const rec = b as Record<string, unknown>;
+      bests[key] = {
+        length: num(rec.length),
+        score: num(rec.score),
+        stars: num(rec.stars),
+        bestStreak: num(rec.bestStreak),
+        accuracy: num(rec.accuracy),
+      };
     }
     return { version: 1, bests };
   } catch {
@@ -67,20 +76,26 @@ function save(data: ProgressData): void {
 }
 
 export const LocalProgress = {
-  getBest(level: LevelId): BestRecord | null {
-    return load().bests[level] ?? null;
+  getBest(level: LevelId, kind: ChallengeKind = "math"): BestRecord | null {
+    const data = load();
+    return data.bests[keyFor(level, kind)] ?? (kind === "math" ? data.bests[level] : null) ?? null;
   },
 
   /**
    * Merge a finished run into the saved bests. A new record means the snake grew
    * longer than ever before. Score/stars/streak keep their all-time best either way.
    */
-  saveResult(level: LevelId, result: BestRecord): { isNewRecord: boolean } {
+  saveResult(
+    level: LevelId,
+    result: BestRecord,
+    kind: ChallengeKind = "math",
+  ): { isNewRecord: boolean } {
     const data = load();
-    const prev = data.bests[level];
+    const key = keyFor(level, kind);
+    const prev = data.bests[key] ?? (kind === "math" ? data.bests[level] : undefined);
     const isNewRecord = !prev || result.length > prev.length;
 
-    data.bests[level] = {
+    data.bests[key] = {
       length: Math.max(prev?.length ?? 0, result.length),
       score: Math.max(prev?.score ?? 0, result.score),
       stars: Math.max(prev?.stars ?? 0, result.stars),

@@ -7,7 +7,7 @@
  * leaderboard are screen-pinned and reflow on RESIZE (any orientation).
  */
 import Phaser from "phaser";
-import type { AnswerOrb, ChallengeKind, CollisionConfig, LevelId, SimConfig } from "../../core/WorldState";
+import type { AnswerOrb, ChallengeKind, CollisionConfig, DeathDebug, LevelId, SimConfig } from "../../core/WorldState";
 import { accuracyOf, computeStars } from "../../core/rules/scoring";
 import { LocalTransport } from "../../net/LocalTransport";
 import { SocketTransport } from "../../net/SocketTransport";
@@ -40,6 +40,11 @@ import { clamp } from "../util";
 import { SCENE_KEYS, type GameOverData, type GameStartData } from "../types";
 
 type PauseReason = "user" | "blur";
+type DebugWindow = Window & {
+  __snap?: ClientSnapshot;
+  __lastDeathDebug?: unknown;
+  __deathDebugLog?: unknown[];
+};
 
 export class GameScene extends Phaser.Scene {
   private level: LevelId = "comecando";
@@ -87,6 +92,7 @@ export class GameScene extends Phaser.Scene {
   // the challenge has since rotated (snapshots can batch/arrive late).
   private spokenLetter: string | null = null;
   private spokenWord: string | null = null;
+  private spokenEnglishAnswer: string | null = null;
 
   private panelBackdrop!: Phaser.GameObjects.Rectangle;
   private panelTitle!: Phaser.GameObjects.Text;
@@ -133,7 +139,8 @@ export class GameScene extends Phaser.Scene {
     this.curr = null;
     this.interpMs = 0;
     this.pauseReasons = { user: false, blur: false };
-    if (this.challengeKind === "letters") this.speech.unlock();
+    if (this.challengeKind === "letters") this.speech.unlock("pt-BR");
+    if (this.challengeKind === "english") this.speech.unlock("en-US");
 
     const layout = detectLayout();
     this.isPhone = layout.device === "phone";
@@ -209,7 +216,7 @@ export class GameScene extends Phaser.Scene {
     });
     this.projectiles = new ProjectileLayer(this);
     this.answers = Array.from(
-      { length: info.config.answerCount },
+      { length: Math.max(info.config.answerCount, info.config.englishMaxAnswerCount) },
       () => new AnswerBubbleView(this, (bubble) => this.chooseAnswer(bubble)),
     );
     this.floating = new FloatingTextPool(this);
@@ -272,7 +279,7 @@ export class GameScene extends Phaser.Scene {
     if (this.ready) this.snakes.sync(snap.snakes, snap.selfId);
 
     if (import.meta.env.DEV) {
-      (window as unknown as { __snap?: ClientSnapshot }).__snap = snap;
+      (window as unknown as DebugWindow).__snap = snap;
     }
 
     for (const event of snap.events) {
@@ -297,6 +304,8 @@ export class GameScene extends Phaser.Scene {
           this.lastMultiplier = event.multiplier;
           if (this.challengeKind === "letters" && this.spokenLetter && this.spokenWord) {
             this.speech.say(`Isso! ${this.spokenLetterName(this.spokenLetter)}, de ${this.spokenWord}!`);
+          } else if (this.challengeKind === "english" && this.spokenEnglishAnswer) {
+            this.speech.sayEnglish(this.spokenEnglishAnswer);
           }
           break;
         }
@@ -313,6 +322,7 @@ export class GameScene extends Phaser.Scene {
             22,
           );
           if (this.challengeKind === "letters") this.speech.say("Quase! Tenta de novo.");
+          if (this.challengeKind === "english") this.speech.sayEnglish(event.correctValue);
           this.lastMultiplier = 1;
           break;
         }
@@ -381,6 +391,7 @@ export class GameScene extends Phaser.Scene {
           break;
         case "dead":
           if (event.id === this.selfId) {
+            this.recordDeathDebug(event.debug, "dead-event");
             const deathText =
               event.reason === "wall"
                 ? "Parede!"
@@ -400,7 +411,19 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    if (snap.me && !snap.me.alive && !this.finished) this.finish(snap);
+    if (snap.me && !snap.me.alive && !this.finished) {
+      this.recordDeathDebug(snap.me.deathDebug, "dead-snapshot");
+      this.finish(snap);
+    }
+  }
+
+  private recordDeathDebug(debug: DeathDebug | null | undefined, source: string): void {
+    if (!debug || !import.meta.env.DEV) return;
+    const entry = { source, receivedAt: Date.now(), ...debug };
+    const w = window as unknown as DebugWindow;
+    w.__lastDeathDebug = entry;
+    w.__deathDebugLog = [...(w.__deathDebugLog ?? []), entry].slice(-20);
+    console.info("[snaked death debug]", entry);
   }
 
   private finish(snap: ClientSnapshot): void {
@@ -417,7 +440,7 @@ export class GameScene extends Phaser.Scene {
       stars,
       bestStreak: me.bestStreak,
       accuracy,
-    });
+    }, this.challengeKind);
 
     const data: GameOverData = {
       level: this.level,
@@ -686,6 +709,8 @@ export class GameScene extends Phaser.Scene {
       this.spokenLetter = this.curr?.challenge.answerLabel ?? null;
       this.spokenWord = this.curr?.challenge.text ?? null;
       if (this.spokenWord) this.speech.say(this.spokenWord);
+    } else if (this.challengeKind === "english") {
+      this.spokenEnglishAnswer = this.curr?.challenge.answerLabel ?? null;
     }
   }
 

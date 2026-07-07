@@ -14,6 +14,9 @@ import type { AnswerInputs, FireInputs, RayInputs, SteerInputs } from "./command
 import type {
   ArenaState,
   ChallengeKind,
+  DeathDebug,
+  DeathDebugProjectile,
+  DeathDebugSnake,
   DeathReason,
   LevelId,
   Projectile,
@@ -170,6 +173,7 @@ export function createSnake(
     segments: [],
     alive: true,
     deathReason: null,
+    deathDebug: null,
     spawnGrace: cfg.spawnGraceSeconds,
     challengeShield: 0,
     shots: 0,
@@ -220,15 +224,108 @@ export function removeSnake(arena: ArenaState, id: string): void {
   if (i >= 0) arena.snakes.splice(i, 1);
 }
 
+function buildDeathDebug(arena: ArenaState, snake: SnakeState, reason: DeathReason): DeathDebug {
+  const cfg = arena.config;
+  const wall = {
+    left: snake.headX - snake.snakeRadius,
+    right: cfg.worldWidth - snake.snakeRadius - snake.headX,
+    top: snake.headY - snake.snakeRadius,
+    bottom: cfg.worldHeight - snake.snakeRadius - snake.headY,
+    nearest: 0,
+  };
+  wall.nearest = Math.min(wall.left, wall.right, wall.top, wall.bottom);
+
+  return {
+    reason,
+    tick: arena.tick,
+    x: snake.headX,
+    y: snake.headY,
+    heading: snake.heading,
+    speed: snake.speed * snake.raySpeedMultiplier,
+    length: snake.segmentCount,
+    wall,
+    nearestSnake: nearestSnakeDebug(arena, snake),
+    nearestProjectile: nearestProjectileDebug(arena, snake),
+  };
+}
+
+function nearestSnakeDebug(arena: ArenaState, snake: SnakeState): DeathDebugSnake | null {
+  let best: { distance: number; debug: DeathDebugSnake } | null = null;
+
+  for (const other of arena.snakes) {
+    if (other === snake || !other.alive) continue;
+
+    const headDistance = Math.hypot(other.headX - snake.headX, other.headY - snake.headY);
+    let nearestBodySegmentIndex: number | null = null;
+    let nearestBodySegmentDistance: number | null = null;
+    let nearestBodySegment = null;
+
+    for (let i = 1; i < other.segments.length; i++) {
+      const seg = other.segments[i];
+      const d = Math.hypot(seg.x - snake.headX, seg.y - snake.headY);
+      if (nearestBodySegmentDistance === null || d < nearestBodySegmentDistance) {
+        nearestBodySegmentDistance = d;
+        nearestBodySegmentIndex = i;
+        nearestBodySegment = { x: seg.x, y: seg.y };
+      }
+    }
+
+    const touchDistance = snake.snakeRadius + other.snakeRadius;
+    const bodyDistance = nearestBodySegmentDistance ?? Infinity;
+    const distance = Math.min(headDistance, bodyDistance);
+    const debug: DeathDebugSnake = {
+      id: other.id,
+      name: other.name,
+      isBot: other.isBot,
+      length: other.segmentCount,
+      shielded: isProtected(other),
+      headDistance,
+      nearestBodySegmentIndex,
+      nearestBodySegmentDistance,
+      nearestBodySegment,
+      overlapMargin: nearestBodySegmentDistance === null ? null : touchDistance - nearestBodySegmentDistance,
+    };
+
+    if (!best || distance < best.distance) best = { distance, debug };
+  }
+
+  return best?.debug ?? null;
+}
+
+function nearestProjectileDebug(arena: ArenaState, snake: SnakeState): DeathDebugProjectile | null {
+  let best: DeathDebugProjectile | null = null;
+  let bestDistance = Infinity;
+
+  for (const p of arena.projectiles) {
+    if (p.ownerId === snake.id) continue;
+    const distance = Math.hypot(p.x - snake.headX, p.y - snake.headY);
+    if (distance >= bestDistance) continue;
+    bestDistance = distance;
+    best = {
+      id: p.id,
+      ownerId: p.ownerId,
+      x: p.x,
+      y: p.y,
+      distance,
+      overlapMargin: p.radius + snake.snakeRadius - distance,
+      ttl: p.ttl,
+    };
+  }
+
+  return best;
+}
+
 function die(arena: ArenaState, snake: SnakeState, reason: DeathReason, rng: Rng): void {
   if (!snake.alive) return;
+  const debug = buildDeathDebug(arena, snake, reason);
   snake.alive = false;
   snake.deathReason = reason;
+  snake.deathDebug = debug;
   snake.rayShrinkTimer = 0;
   snake.rayRestoreSegments = null;
   snake.raySpeedMultiplier = 1;
   scatterDeathFood(arena, snake, rng);
-  arena.events.push({ type: "dead", id: snake.id, reason, x: snake.headX, y: snake.headY });
+  arena.events.push({ type: "dead", id: snake.id, reason, x: snake.headX, y: snake.headY, debug });
 }
 
 function isProtected(snake: SnakeState): boolean {

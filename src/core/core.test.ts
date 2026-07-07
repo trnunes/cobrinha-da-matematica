@@ -18,12 +18,14 @@ import {
 } from "./Simulation";
 import type { SteerInputs } from "./commands";
 import type { ArenaState, LevelId, SimConfig } from "./WorldState";
+import { generateEnglishAnswers, generateEnglishChallenge } from "./rules/EnglishChallenge";
 import { generateAnswerValues, generateChallenge } from "./rules/MathChallenge";
 import { VOWELS, generateLetterAnswers, generateLetterChallenge } from "./rules/LetterChallenge";
 import { computeStars, streakMultiplier } from "./rules/scoring";
 import { isSelfHit, resolveSnakeCollisions } from "./rules/collision";
-import { resolveAnswer } from "./rules/challenge";
+import { resolveAnswer, startSnakeChallenge } from "./rules/challenge";
 import { recomputeSegments, seedTrail } from "./rules/movement";
+import { answerCountForSnake } from "./rules/spawning";
 import { updateBots } from "./rules/bots";
 
 function makeConfig(over: Partial<SimConfig> = {}): SimConfig {
@@ -55,6 +57,9 @@ function makeConfig(over: Partial<SimConfig> = {}): SimConfig {
     challengeFirstDelaySeconds: 2,
     challengeTimeoutSeconds: 9,
     answerCount: 4,
+    englishMinAnswerCount: 3,
+    englishMaxAnswerCount: 6,
+    englishCorrectsPerExtraOption: 2,
     answerRadius: 44,
     answerSpawnRadius: 180,
     answerMinSeparation: 118,
@@ -366,6 +371,85 @@ describe("letters challenge (phonics)", () => {
   });
 });
 
+describe("english challenge", () => {
+  it("generates Portuguese prompts with distinct English options", () => {
+    const rng = new Rng(31);
+    for (const level of LEVELS) {
+      for (let i = 0; i < 50; i++) {
+        const c = generateEnglishChallenge(level, rng);
+        expect(c.kind).toBe("english");
+        expect(c.text).toContain("inglês");
+        expect(c.answerLabel.length).toBeGreaterThan(0);
+        const labels = generateEnglishAnswers(c, 6, rng);
+        expect(labels).toHaveLength(6);
+        expect(new Set(labels).size).toBe(6);
+        expect(labels).toContain(c.answerLabel);
+      }
+    }
+  });
+
+  it("starts with 3 options and adds one every 2 correct answers up to 6", () => {
+    const cfg = makeConfig({ challengeKind: "english", botTarget: 0, foodTarget: 0 });
+    const arena = createArena(cfg, "praticando", 32);
+    const snake = addHuman(arena, "p1", "Eu", "praticando", "english");
+
+    snake.streak = 0;
+    expect(answerCountForSnake(snake, cfg)).toBe(3);
+    snake.streak = 1;
+    expect(answerCountForSnake(snake, cfg)).toBe(3);
+    snake.streak = 2;
+    expect(answerCountForSnake(snake, cfg)).toBe(4);
+    snake.streak = 4;
+    expect(answerCountForSnake(snake, cfg)).toBe(5);
+    snake.streak = 6;
+    expect(answerCountForSnake(snake, cfg)).toBe(6);
+    snake.streak = 20;
+    expect(answerCountForSnake(snake, cfg)).toBe(6);
+  });
+
+  it("english mode uses progressive option count and preserves shot/ray rewards", () => {
+    const cfg = makeConfig({ challengeKind: "english", botTarget: 0, foodTarget: 0 });
+    const arena = createArena(cfg, "praticando", 33);
+    const snake = addHuman(arena, "p1", "Eu", "praticando", "english");
+    const rng = new Rng(arena.rngState);
+
+    startSnakeChallenge(arena, snake, rng);
+    expect(snake.challenge?.kind).toBe("english");
+    expect(snake.answers).toHaveLength(3);
+
+    const correctIndex = snake.answers.findIndex((a) => a.isCorrect);
+    const before = snake.segmentCount;
+    resolveAnswer(arena, snake, correctIndex);
+
+    expect(snake.correct).toBe(1);
+    expect(snake.segmentCount).toBe(before + cfg.correctBoostSegments);
+    expect(snake.shots).toBe(cfg.shotsPerCorrect);
+    expect(snake.rays).toBe(cfg.raysPerCorrect);
+
+    snake.streak = 4;
+    startSnakeChallenge(arena, snake, rng);
+    expect(snake.answers).toHaveLength(5);
+  });
+
+  it("wrong english answer resets the next challenge back to 3 options", () => {
+    const cfg = makeConfig({ challengeKind: "english", botTarget: 0, foodTarget: 0 });
+    const arena = createArena(cfg, "praticando", 34);
+    const snake = addHuman(arena, "p1", "Eu", "praticando", "english");
+    const rng = new Rng(arena.rngState);
+
+    snake.streak = 4;
+    startSnakeChallenge(arena, snake, rng);
+    expect(snake.answers).toHaveLength(5);
+    const wrongIndex = snake.answers.findIndex((a) => !a.isCorrect);
+
+    resolveAnswer(arena, snake, wrongIndex);
+    expect(snake.streak).toBe(0);
+
+    startSnakeChallenge(arena, snake, rng);
+    expect(snake.answers).toHaveLength(3);
+  });
+});
+
 describe("snake-vs-snake collisions", () => {
   it("a snake that rams another's body dies (no eating, size-independent)", () => {
     const arena = createArena(SOLO, "comecando", 8);
@@ -522,6 +606,8 @@ describe("snake-vs-snake collisions", () => {
     for (let i = 0; i < 3000 && snake.alive; i++) stepArena(arena, DT, { p1: 0 });
     expect(snake.alive).toBe(false);
     expect(snake.deathReason).toBe("wall");
+    expect(snake.deathDebug?.reason).toBe("wall");
+    expect(snake.deathDebug?.wall.nearest).toBeLessThanOrEqual(0);
     expect(arena.deathFood.length).toBeGreaterThan(0);
   });
 });
@@ -836,6 +922,8 @@ describe("math shooting", () => {
 
     expect(b.alive).toBe(false);
     expect(b.deathReason).toBe("shot");
+    expect(b.deathDebug?.reason).toBe("shot");
+    expect(b.deathDebug?.nearestProjectile?.ownerId).toBe("a");
     expect(a.kills).toBe(1);
     expect(arena.events).toContainEqual(
       expect.objectContaining({ type: "shotHit", shooterId: "a", victimId: "b", killed: true }),

@@ -160,6 +160,9 @@ export const CHALLENGE_ANSWER_DELAY_SECONDS = 3;
 export const CHALLENGE_FIRST_DELAY_SECONDS = 5;
 export const CHALLENGE_TIMEOUT_SECONDS = 18; // doubled — the countdown was stressing kids
 export const ANSWER_COUNT = 4;
+export const ENGLISH_MIN_ANSWER_COUNT = 3;
+export const ENGLISH_MAX_ANSWER_COUNT = 6;
+export const ENGLISH_CORRECTS_PER_EXTRA_OPTION = 2;
 export const ANSWER_SPAWN_RADIUS = 240;
 export const CORRECT_BOOST_SEGMENTS = 8; // big, deliberate growth for thinking
 export const CORRECT_BASE_SCORE = 10;
@@ -234,6 +237,9 @@ export function makeSimConfig(
     challengeFirstDelaySeconds: CHALLENGE_FIRST_DELAY_SECONDS,
     challengeTimeoutSeconds: CHALLENGE_TIMEOUT_SECONDS,
     answerCount: ANSWER_COUNT,
+    englishMinAnswerCount: ENGLISH_MIN_ANSWER_COUNT,
+    englishMaxAnswerCount: ENGLISH_MAX_ANSWER_COUNT,
+    englishCorrectsPerExtraOption: ENGLISH_CORRECTS_PER_EXTRA_OPTION,
     answerRadius,
     answerSpawnRadius: ANSWER_SPAWN_RADIUS,
     answerMinSeparation: answerRadius * 2 + 30,

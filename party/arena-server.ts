@@ -23,7 +23,7 @@ const LEVEL: LevelId = "praticando"; // arena default (bots + speed profile)
 const SERVER_ANSWER_RADIUS = 44; // device-agnostic on the server; client sizes its own sprites
 
 const LEVELS: LevelId[] = ["comecando", "praticando", "desafio"];
-const KINDS: ChallengeKind[] = ["math", "letters"];
+const KINDS: ChallengeKind[] = ["math", "letters", "english"];
 
 interface Player {
   name: string;

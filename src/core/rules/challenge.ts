@@ -12,6 +12,7 @@
 
 import { Rng } from "../rng";
 import type { ArenaState, SnakeState } from "../WorldState";
+import { generateEnglishChallenge } from "./EnglishChallenge";
 import { generateChallenge } from "./MathChallenge";
 import { generateLetterChallenge } from "./LetterChallenge";
 import { spawnAnswersForSnake } from "./spawning";
@@ -22,6 +23,8 @@ export function startSnakeChallenge(arena: ArenaState, snake: SnakeState, rng: R
   snake.challenge =
     snake.challengeKind === "letters"
       ? generateLetterChallenge(rng)
+      : snake.challengeKind === "english"
+        ? generateEnglishChallenge(snake.level, rng)
       : generateChallenge(snake.level, rng);
   snake.challengePhase = "active";
   snake.challengeTimer = arena.config.challengeTimeoutSeconds;

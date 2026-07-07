@@ -15,7 +15,7 @@
 export type LevelId = "comecando" | "praticando" | "desafio";
 export type Operator = "+" | "-" | "×";
 /** What kind of question the periodic challenge poses. */
-export type ChallengeKind = "math" | "letters";
+export type ChallengeKind = "math" | "letters" | "english";
 export type WallMode = "soft" | "deadly";
 export type DeathReason = "wall" | "self" | "snake" | "quit" | "shot";
 export type ChallengePhase = "idle" | "active";
@@ -57,12 +57,15 @@ export interface SimConfig {
   foodMinFromHead: number; // don't spawn food right on a head
 
   // Periodic challenge
-  challengeKind: ChallengeKind; // "math" (default) or "letters" (phonics)
+  challengeKind: ChallengeKind; // "math" (default), "letters" (phonics), or "english"
   challengeIntervalSeconds: number; // idle gap between challenges
   challengeAnswerDelaySeconds: number; // short gap after a resolved answer
   challengeFirstDelaySeconds: number;
   challengeTimeoutSeconds: number; // time to answer before the orbs fade
   answerCount: number;
+  englishMinAnswerCount: number;
+  englishMaxAnswerCount: number;
+  englishCorrectsPerExtraOption: number;
   answerRadius: number;
   answerSpawnRadius: number; // answer orbs spawn within this distance of the head
   answerMinSeparation: number;
@@ -144,6 +147,48 @@ export interface Challenge {
   answer: number;
 }
 
+export interface DeathDebugSnake {
+  id: string;
+  name: string;
+  isBot: boolean;
+  length: number;
+  shielded: boolean;
+  headDistance: number;
+  nearestBodySegmentIndex: number | null;
+  nearestBodySegmentDistance: number | null;
+  nearestBodySegment: Point | null;
+  overlapMargin: number | null;
+}
+
+export interface DeathDebugProjectile {
+  id: number;
+  ownerId: string;
+  x: number;
+  y: number;
+  distance: number;
+  overlapMargin: number;
+  ttl: number;
+}
+
+export interface DeathDebug {
+  reason: DeathReason;
+  tick: number;
+  x: number;
+  y: number;
+  heading: number;
+  speed: number;
+  length: number;
+  wall: {
+    left: number;
+    right: number;
+    top: number;
+    bottom: number;
+    nearest: number;
+  };
+  nearestSnake: DeathDebugSnake | null;
+  nearestProjectile: DeathDebugProjectile | null;
+}
+
 /**
  * One snake in the arena. Each is fully self-contained (own trail, scoring and
  * answer orbs) so a snake can be added/removed without touching the others.
@@ -169,6 +214,7 @@ export interface SnakeState {
   // Life.
   alive: boolean;
   deathReason: DeathReason | null;
+  deathDebug: DeathDebug | null;
   spawnGrace: number; // seconds of spawn protection remaining (0 = vulnerable)
   challengeShield: number; // seconds of correct-answer shield remaining (0 = vulnerable)
   shots: number; // earned-by-math ammo, ready to fire
@@ -189,7 +235,7 @@ export interface SnakeState {
   // Per-snake challenge: each player answers questions for THEIR own age/kind,
   // on their own clock, while sharing one arena with everyone else.
   level: LevelId; // math difficulty for this snake
-  challengeKind: ChallengeKind; // "math" or "letters"
+  challengeKind: ChallengeKind; // "math", "letters", or "english"
   challenge: Challenge | null;
   challengePhase: ChallengePhase; // idle (waiting) or active (answer orbs out)
   challengeTimer: number; // idle: time to next; active: time left to answer
@@ -240,7 +286,7 @@ export type SimEvent =
       x: number;
       y: number;
     }
-  | { type: "dead"; id: string; reason: DeathReason; x: number; y: number };
+  | { type: "dead"; id: string; reason: DeathReason; x: number; y: number; debug: DeathDebug };
 
 export interface ArenaState {
   config: SimConfig;
