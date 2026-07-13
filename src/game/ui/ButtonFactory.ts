@@ -1,7 +1,7 @@
 /**
  * ButtonFactory — large, touch-friendly rounded-rect buttons drawn with
- * Graphics (so they stay crisp at any size, §15). Includes press/hover feedback
- * and enforces the §13 minimum touch size.
+ * Graphics (so they stay crisp at any size, §15). Keeps the hit target stable
+ * while giving restrained press/hover feedback.
  */
 import Phaser from "phaser";
 import { MIN_TOUCH_BUTTON_SIZE, PALETTE } from "../constants";
@@ -42,7 +42,7 @@ export function createButton(scene: Phaser.Scene, opts: ButtonOptions): Button {
 
   let selected = opts.selected ?? false;
 
-  const redraw = (scale: number, darken: boolean): void => {
+  const redraw = (darken: boolean): void => {
     const w = width;
     const h = height;
     shadow.clear();
@@ -57,10 +57,9 @@ export function createButton(scene: Phaser.Scene, opts: ButtonOptions): Button {
       face.lineStyle(5, PALETTE.white, 1);
       face.strokeRoundedRect(-w / 2, -h / 2, w, h, radius);
     }
-    container.setScale(scale);
   };
 
-  redraw(1, false);
+  redraw(false);
   container.add([shadow, face, label]);
   container.setSize(width, height);
   container.setInteractive(
@@ -68,22 +67,22 @@ export function createButton(scene: Phaser.Scene, opts: ButtonOptions): Button {
     Phaser.Geom.Rectangle.Contains,
   );
 
-  container.on("pointerover", () => redraw(1.03, true));
-  container.on("pointerout", () => redraw(1, false));
+  container.on("pointerover", () => redraw(true));
+  container.on("pointerout", () => redraw(false));
   container.on("pointerdown", (_pointer: Phaser.Input.Pointer, _x: number, _y: number, event: Phaser.Types.Input.EventData) => {
     event.stopPropagation();
-    redraw(0.95, true);
+    redraw(true);
     opts.onClick();
   });
   container.on("pointerup", () => {
-    redraw(1.03, true);
+    redraw(true);
   });
 
   return {
     container,
     setSelected(value: boolean) {
       selected = value;
-      redraw(1, false);
+      redraw(false);
     },
     setLabel(text: string) {
       label.setText(text);

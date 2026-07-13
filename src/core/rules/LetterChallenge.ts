@@ -1,8 +1,7 @@
 /**
- * LetterChallenge — the "Sons das Letras" (phonics) variant of the periodic
- * challenge, for the littlest players (~age 4) learning the sounds of letters in
- * Portuguese. A picture (emoji) is shown and the player drives to the answer orb
- * with the letter the word starts with. Vowels only for now.
+ * LetterChallenge — the Portuguese literacy variant of the periodic challenge.
+ * A picture (emoji) is shown and the player drives to the answer orb with the
+ * letter the word starts with. The word pool widens with the player's age level.
  *
  * Lives in the core (like MathChallenge) so generation is deterministic via the
  * threaded Rng and works the same offline and on the authoritative server. The
@@ -10,7 +9,7 @@
  */
 
 import { Rng } from "../rng";
-import type { Challenge } from "../WorldState";
+import type { Challenge, LevelId } from "../WorldState";
 
 export interface PhonicItem {
   letter: string; // initial letter (a vowel)
@@ -18,11 +17,11 @@ export interface PhonicItem {
   emoji: string; // the picture
 }
 
-/** Answer letters offered as orbs. */
+/** Beginner answer letters offered as orbs. */
 export const VOWELS = ["A", "E", "I", "O", "U"] as const;
 
-/** Vowel-initial words with a clear emoji (4 per vowel). */
-export const VOWEL_ITEMS: PhonicItem[] = [
+/** Vowel-initial words with a clear emoji. */
+const BEGINNER_ITEMS: PhonicItem[] = [
   { letter: "A", word: "Abacaxi", emoji: "🍍" },
   { letter: "A", word: "Abelha", emoji: "🐝" },
   { letter: "A", word: "Anel", emoji: "💍" },
@@ -49,9 +48,52 @@ export const VOWEL_ITEMS: PhonicItem[] = [
   { letter: "U", word: "Unha", emoji: "💅" },
 ];
 
-/** Build a letters challenge: pick a picture; the answer is its initial letter. */
-export function generateLetterChallenge(rng: Rng): Challenge {
-  const item = rng.pick(VOWEL_ITEMS);
+const PRACTICE_ITEMS: PhonicItem[] = [
+  { letter: "B", word: "Bola", emoji: "⚽" },
+  { letter: "B", word: "Bicicleta", emoji: "🚲" },
+  { letter: "C", word: "Casa", emoji: "🏠" },
+  { letter: "C", word: "Coração", emoji: "❤️" },
+  { letter: "D", word: "Dado", emoji: "🎲" },
+  { letter: "F", word: "Flor", emoji: "🌸" },
+  { letter: "G", word: "Gato", emoji: "🐱" },
+  { letter: "L", word: "Livro", emoji: "📘" },
+  { letter: "M", word: "Mesa", emoji: "🪑" },
+  { letter: "P", word: "Pato", emoji: "🦆" },
+  { letter: "R", word: "Roda", emoji: "🛞" },
+  { letter: "S", word: "Sol", emoji: "☀️" },
+  { letter: "T", word: "Trem", emoji: "🚆" },
+  { letter: "V", word: "Vela", emoji: "🕯️" },
+];
+
+const CHALLENGE_ITEMS: PhonicItem[] = [
+  { letter: "J", word: "Janela", emoji: "🪟" },
+  { letter: "N", word: "Navio", emoji: "🚢" },
+  { letter: "Q", word: "Queijo", emoji: "🧀" },
+  { letter: "X", word: "Xícara", emoji: "☕" },
+  { letter: "Z", word: "Zebra", emoji: "🦓" },
+  { letter: "H", word: "Helicóptero", emoji: "🚁" },
+  { letter: "J", word: "Jacaré", emoji: "🐊" },
+  { letter: "N", word: "Nuvem", emoji: "☁️" },
+  { letter: "Q", word: "Quadro", emoji: "🖼️" },
+  { letter: "X", word: "Xadrez", emoji: "♟️" },
+  { letter: "Z", word: "Zíper", emoji: "🤐" },
+  { letter: "H", word: "Hospital", emoji: "🏥" },
+];
+
+function itemsForLevel(level: LevelId): PhonicItem[] {
+  if (level === "comecando") return BEGINNER_ITEMS;
+  if (level === "praticando") return PRACTICE_ITEMS;
+  return CHALLENGE_ITEMS;
+}
+
+function answerLettersFor(correct: string): string[] {
+  if ((VOWELS as readonly string[]).includes(correct)) return [...VOWELS];
+  return Array.from(new Set([...PRACTICE_ITEMS, ...CHALLENGE_ITEMS].map((item) => item.letter)));
+}
+
+/** Build a Portuguese challenge: pick a picture; the answer is its initial letter. */
+export function generateLetterChallenge(rng: Rng, level: LevelId = "comecando"): Challenge {
+  const item = rng.pick(itemsForLevel(level));
   return {
     kind: "letters",
     text: item.word,
@@ -72,7 +114,7 @@ export function generateLetterChallenge(rng: Rng): Challenge {
  */
 export function generateLetterAnswers(challenge: Challenge, count: number, rng: Rng): string[] {
   const correct = challenge.answerLabel;
-  const others = rng.shuffle(VOWELS.filter((v) => v !== correct));
+  const others = rng.shuffle(answerLettersFor(correct).filter((v) => v !== correct));
   const chosen = [correct, ...others].slice(0, Math.max(1, count));
   return rng.shuffle(chosen);
 }

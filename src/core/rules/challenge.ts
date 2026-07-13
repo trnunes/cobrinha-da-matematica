@@ -22,7 +22,7 @@ import { streakMultiplier } from "./scoring";
 export function startSnakeChallenge(arena: ArenaState, snake: SnakeState, rng: Rng): void {
   snake.challenge =
     snake.challengeKind === "letters"
-      ? generateLetterChallenge(rng)
+      ? generateLetterChallenge(rng, snake.level)
       : snake.challengeKind === "english"
         ? generateEnglishChallenge(snake.level, rng)
       : generateChallenge(snake.level, rng);

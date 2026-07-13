@@ -11,12 +11,18 @@ export const CY = LOGICAL_HEIGHT / 2;
  * and stay clickable (they are not screen-pinned, so camera zoom maps input
  * correctly). Bars around the design are filled with the background colour.
  */
-export function installDesignFit(scene: Phaser.Scene): void {
+export function installDesignFit(scene: Phaser.Scene, opts: { portraitMinVisibleWidth?: number } = {}): void {
   const cam = scene.cameras.main;
   cam.setBackgroundColor(css(PALETTE.bgTop));
   const fit = (): void => {
     const { width, height } = scene.scale;
-    cam.setZoom(Math.min(width / LOGICAL_WIDTH, height / LOGICAL_HEIGHT));
+    const portrait = height > width;
+    const portraitWidth = opts.portraitMinVisibleWidth;
+    const zoom =
+      portrait && portraitWidth
+        ? Math.min(width / portraitWidth, height / LOGICAL_HEIGHT)
+        : Math.min(width / LOGICAL_WIDTH, height / LOGICAL_HEIGHT);
+    cam.setZoom(zoom);
     cam.centerOn(LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2);
   };
   fit();
