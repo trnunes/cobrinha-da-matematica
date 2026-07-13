@@ -38,6 +38,7 @@ export interface NetSnake {
   length: number;
   radius: number;
   shielded: boolean; // combat-protected right now
+  turboActive: boolean;
 }
 
 /** Compact orb (plain food or death-food). */
@@ -67,8 +68,10 @@ export interface SelfStats {
   attempts: number;
   bestStreak: number;
   kills: number;
-  shots: number; // ammo earned by answering, ready to fire
-  rays: number; // shrink-ray charges earned by answering
+  shots: number; // roulette ammo, ready to fire
+  rays: number; // roulette shrink-ray charges, ready to use
+  mushrooms: number; // roulette turbo mushrooms, ready to use
+  mushroomTurboTimer: number;
   alive: boolean;
   deathReason: DeathReason | null;
   deathDebug: DeathDebug | null;
@@ -118,6 +121,7 @@ export type ClientMessage =
   | { t: "steer"; angle: number }
   | { t: "fire" }
   | { t: "ray" }
+  | { t: "boost" }
   | { t: "answer"; answerId: number }
   | { t: "respawn" }
   | { t: "quit" };
@@ -166,6 +170,7 @@ export function arenaView(
       length: s.segmentCount,
       radius: s.snakeRadius,
       shielded: s.spawnGrace > 0 || s.challengeShield > 0,
+      turboActive: s.mushroomTurboTimer > 0,
     });
   }
 
@@ -247,6 +252,8 @@ export function arenaView(
           kills: self.kills,
           shots: self.shots,
           rays: self.rays,
+          mushrooms: self.mushrooms,
+          mushroomTurboTimer: self.mushroomTurboTimer,
           alive: self.alive,
           deathReason: self.deathReason,
           deathDebug: self.deathDebug,

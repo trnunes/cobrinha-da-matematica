@@ -87,6 +87,11 @@ export class SocketTransport implements Transport {
     this.send({ t: "ray" });
   }
 
+  boost(): void {
+    if (this.paused) return;
+    this.send({ t: "boost" });
+  }
+
   answer(answerId: number): void {
     if (this.paused) return;
     this.send({ t: "answer", answerId });

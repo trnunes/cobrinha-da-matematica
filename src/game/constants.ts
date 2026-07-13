@@ -61,6 +61,7 @@ export const TEXTURE = {
   projectile: "projectile",
   fireButton: "fire-button",
   rayButton: "ray-button",
+  mushroomButton: "mushroom-button",
   shield: "shield",
 } as const;
 
@@ -172,8 +173,8 @@ export const WRONG_SHRINK_SEGMENTS = 1;
 // snake gets a moment to find its footing (and answer) before a big one strikes.
 export const SPAWN_GRACE_SECONDS = 3;
 
-// Math shooting: a hit trims grown snakes and only finishes snakes already back
-// at their original size, so shots pressure the arena without deleting a long run.
+// Item roulette: a correct answer reveals one combat/escape item after a short delay.
+// Shots trim grown snakes and only finish snakes already back at their original size.
 export const SHOTS_PER_CORRECT = 1;
 export const MAX_SHOTS = 3; // stockpile cap — earn, then spend
 export const SHOT_DAMAGE_FRACTION = 0.3;
@@ -182,6 +183,11 @@ export const MAX_RAYS = 2;
 export const RAY_SHRINK_SECONDS = 10;
 export const RAY_SPEED_MULTIPLIER = 0.8;
 export const RAY_RANGE = 640;
+export const ITEM_ROLL_DELAY_SECONDS = 1;
+export const MUSHROOMS_PER_REWARD = 1;
+export const MAX_MUSHROOMS = 2;
+export const MUSHROOM_TURBO_SECONDS = 3.5;
+export const MUSHROOM_TURBO_SPEED_MULTIPLIER = 1.45;
 export const CHALLENGE_SHIELD_SECONDS = 2;
 export const PROJECTILE_SPEED = 520; // px/s
 export const PROJECTILE_RADIUS = 9;
@@ -246,6 +252,7 @@ export function makeSimConfig(
     correctBoostSegments: CORRECT_BOOST_SEGMENTS,
     correctBaseScore: CORRECT_BASE_SCORE,
     wrongShrinkSegments: WRONG_SHRINK_SEGMENTS,
+    itemRollDelaySeconds: ITEM_ROLL_DELAY_SECONDS,
     shotsPerCorrect: SHOTS_PER_CORRECT,
     maxShots: MAX_SHOTS,
     shotDamageFraction: SHOT_DAMAGE_FRACTION,
@@ -254,6 +261,10 @@ export function makeSimConfig(
     rayShrinkSeconds: RAY_SHRINK_SECONDS,
     raySpeedMultiplier: RAY_SPEED_MULTIPLIER,
     rayRange: RAY_RANGE,
+    mushroomsPerReward: MUSHROOMS_PER_REWARD,
+    maxMushrooms: MAX_MUSHROOMS,
+    mushroomTurboSeconds: MUSHROOM_TURBO_SECONDS,
+    mushroomTurboSpeedMultiplier: MUSHROOM_TURBO_SPEED_MULTIPLIER,
     projectileSpeed: PROJECTILE_SPEED,
     projectileRadius: PROJECTILE_RADIUS,
     projectileRangeSeconds: PROJECTILE_RANGE_SECONDS,

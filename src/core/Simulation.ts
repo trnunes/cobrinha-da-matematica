@@ -10,7 +10,7 @@
  */
 
 import { Rng } from "./rng";
-import type { AnswerInputs, FireInputs, RayInputs, SteerInputs } from "./commands";
+import type { AnswerInputs, BoostInputs, FireInputs, RayInputs, SteerInputs } from "./commands";
 import type {
   ArenaState,
   ChallengeKind,
@@ -20,6 +20,7 @@ import type {
   DeathReason,
   LevelId,
   Projectile,
+  RewardItem,
   SimConfig,
   SnakeState,
 } from "./WorldState";
@@ -39,6 +40,7 @@ import { updateBots } from "./rules/bots";
 
 const SNAKE_COLORS = 8; // render maps colorIndex → palette; keep in sync loosely
 const DEATH_FOOD_CAP = 800; // drop oldest death-food beyond this to bound memory
+const SPAWN_RECHECK_SECONDS = 0.25;
 const BOT_NAMES = [
   "Zé", "Boptota", "Nina", "Pingo", "Lola", "Bolt", "Maya", "Tito",
   "Fiona", "Cacau", "Pixel", "Juju", "Rex", "Mel", "Dado", "Kiko",
@@ -77,37 +79,85 @@ export function createArena(config: SimConfig, level: LevelId, seed: number): Ar
 
 type Spawn = { x: number; y: number; heading: number };
 
-/** Distance from (x,y) to the nearest living head/body segment, squared. */
-function nearestSnakeDist2(arena: ArenaState, x: number, y: number): number {
+function minPointToSnakeDist2(x: number, y: number, snake: SnakeState, sampleStep = 1): number {
   let min = Infinity;
-  for (const s of arena.snakes) {
-    if (!s.alive) continue;
-    const dx = x - s.headX;
-    const dy = y - s.headY;
-    min = Math.min(min, dx * dx + dy * dy);
-    const step = Math.max(1, Math.floor(s.segments.length / 36));
-    for (let i = 1; i < s.segments.length; i += step) {
-      const seg = s.segments[i];
-      const sx = x - seg.x;
-      const sy = y - seg.y;
-      min = Math.min(min, sx * sx + sy * sy);
-    }
+  const dx = x - snake.headX;
+  const dy = y - snake.headY;
+  min = Math.min(min, dx * dx + dy * dy);
+  for (let i = 1; i < snake.segments.length; i += sampleStep) {
+    const seg = snake.segments[i];
+    const sx = x - seg.x;
+    const sy = y - seg.y;
+    min = Math.min(min, sx * sx + sy * sy);
   }
   return min;
+}
+
+/** Distance from (x,y) to the nearest living head/body segment, squared. */
+function nearestSnakeDist2(arena: ArenaState, x: number, y: number, ignoreId: string | null = null): number {
+  let min = Infinity;
+  for (const s of arena.snakes) {
+    if (!s.alive || s.id === ignoreId) continue;
+    const step = Math.max(1, Math.floor(s.segments.length / 36));
+    min = Math.min(min, minPointToSnakeDist2(x, y, s, step));
+  }
+  return min;
+}
+
+function spawnClearanceDist2(arena: ArenaState, x: number, y: number, heading: number): number {
+  const cfg = arena.config;
+  let min = Infinity;
+  const cos = Math.cos(heading);
+  const sin = Math.sin(heading);
+  for (let i = 0; i < cfg.startSegments; i++) {
+    const px = x - cos * cfg.segmentSpacing * i;
+    const py = y - sin * cfg.segmentSpacing * i;
+    min = Math.min(min, nearestSnakeDist2(arena, px, py));
+  }
+  return min;
+}
+
+function currentSpawnClearanceDist2(arena: ArenaState, snake: SnakeState): number {
+  let min = Infinity;
+  for (const seg of snake.segments) {
+    min = Math.min(min, nearestSnakeDist2(arena, seg.x, seg.y, snake.id));
+  }
+  return min;
+}
+
+function hasSpawnClearance(arena: ArenaState, snake: SnakeState): boolean {
+  const clear = snake.snakeRadius * 2 + 4;
+  return currentSpawnClearanceDist2(arena, snake) > clear * clear;
+}
+
+function updateSpawnGrace(arena: ArenaState, snake: SnakeState, dt: number): void {
+  if (snake.spawnGrace <= 0) return;
+  snake.spawnGrace = Math.max(0, snake.spawnGrace - dt);
+  if (snake.spawnGrace === 0 && !hasSpawnClearance(arena, snake)) {
+    snake.spawnGrace = SPAWN_RECHECK_SECONDS;
+  }
 }
 
 /** Pick a spawn point anywhere in the world with a clear-ish neighbourhood (bots). */
 function randomSpawn(arena: ArenaState, rng: Rng): Spawn {
   const cfg = arena.config;
   const margin = 220;
-  let x = cfg.worldWidth / 2;
-  let y = cfg.worldHeight / 2;
-  for (let attempt = 0; attempt < 16; attempt++) {
-    x = rng.float(margin, cfg.worldWidth - margin);
-    y = rng.float(margin, cfg.worldHeight - margin);
-    if (nearestSnakeDist2(arena, x, y) >= 360 * 360) break;
+  let best: { x: number; y: number; heading: number; d2: number } | null = null;
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const candidate = {
+      x: rng.float(margin, cfg.worldWidth - margin),
+      y: rng.float(margin, cfg.worldHeight - margin),
+      heading: rng.float(-Math.PI, Math.PI),
+      d2: 0,
+    };
+    candidate.d2 = spawnClearanceDist2(arena, candidate.x, candidate.y, candidate.heading);
+    if (!best || candidate.d2 > best.d2) best = candidate;
+    if (candidate.d2 >= 360 * 360) break;
   }
-  return { x, y, heading: rng.float(-Math.PI, Math.PI) };
+  if (!best) {
+    best = { x: cfg.worldWidth / 2, y: cfg.worldHeight / 2, heading: rng.float(-Math.PI, Math.PI), d2: Infinity };
+  }
+  return { x: best.x, y: best.y, heading: best.heading };
 }
 
 /**
@@ -127,16 +177,24 @@ function humanSpawn(arena: ArenaState, rng: Rng): Spawn {
   const minR = anchor ? 200 : 0;
   const maxR = anchor ? 360 : 420;
 
-  let x = cx;
-  let y = cy;
+  let best: { x: number; y: number; heading: number; d2: number } | null = null;
   for (let attempt = 0; attempt < 24; attempt++) {
     const ang = rng.float(-Math.PI, Math.PI);
     const r = rng.float(minR, maxR);
-    x = Math.max(margin, Math.min(cfg.worldWidth - margin, cx + Math.cos(ang) * r));
-    y = Math.max(margin, Math.min(cfg.worldHeight - margin, cy + Math.sin(ang) * r));
-    if (nearestSnakeDist2(arena, x, y) >= 240 * 240) break;
+    const candidate = {
+      x: Math.max(margin, Math.min(cfg.worldWidth - margin, cx + Math.cos(ang) * r)),
+      y: Math.max(margin, Math.min(cfg.worldHeight - margin, cy + Math.sin(ang) * r)),
+      heading: rng.float(-Math.PI, Math.PI),
+      d2: 0,
+    };
+    candidate.d2 = spawnClearanceDist2(arena, candidate.x, candidate.y, candidate.heading);
+    if (!best || candidate.d2 > best.d2) best = candidate;
+    if (candidate.d2 >= 240 * 240) break;
   }
-  return { x, y, heading: rng.float(-Math.PI, Math.PI) };
+  if (!best) {
+    best = { x: cx, y: cy, heading: rng.float(-Math.PI, Math.PI), d2: Infinity };
+  }
+  return { x: best.x, y: best.y, heading: best.heading };
 }
 
 export function createSnake(
@@ -178,9 +236,11 @@ export function createSnake(
     challengeShield: 0,
     shots: 0,
     rays: 0,
+    mushrooms: 0,
     rayShrinkTimer: 0,
     rayRestoreSegments: null,
     raySpeedMultiplier: 1,
+    mushroomTurboTimer: 0,
     score: 0,
     streak: 0,
     bestStreak: 0,
@@ -195,6 +255,7 @@ export function createSnake(
     challengeTimer: cfg.challengeFirstDelaySeconds,
     answers: [],
     answered: true,
+    pendingItemRolls: [],
     botTimer: rng.float(0, 1.5),
     botWanderHeading: spawn.heading,
   };
@@ -241,12 +302,17 @@ function buildDeathDebug(arena: ArenaState, snake: SnakeState, reason: DeathReas
     x: snake.headX,
     y: snake.headY,
     heading: snake.heading,
-    speed: snake.speed * snake.raySpeedMultiplier,
+    speed: effectiveSpeed(arena, snake),
     length: snake.segmentCount,
     wall,
     nearestSnake: nearestSnakeDebug(arena, snake),
     nearestProjectile: nearestProjectileDebug(arena, snake),
   };
+}
+
+function effectiveSpeed(arena: ArenaState, snake: SnakeState): number {
+  const turbo = snake.mushroomTurboTimer > 0 ? arena.config.mushroomTurboSpeedMultiplier : 1;
+  return snake.speed * snake.raySpeedMultiplier * turbo;
 }
 
 function nearestSnakeDebug(arena: ArenaState, snake: SnakeState): DeathDebugSnake | null {
@@ -324,6 +390,8 @@ function die(arena: ArenaState, snake: SnakeState, reason: DeathReason, rng: Rng
   snake.rayShrinkTimer = 0;
   snake.rayRestoreSegments = null;
   snake.raySpeedMultiplier = 1;
+  snake.mushroomTurboTimer = 0;
+  snake.pendingItemRolls = [];
   scatterDeathFood(arena, snake, rng);
   arena.events.push({ type: "dead", id: snake.id, reason, x: snake.headX, y: snake.headY, debug });
 }
@@ -430,6 +498,55 @@ function fireRay(arena: ArenaState, shooter: SnakeState): void {
     x,
     y,
     lost,
+  });
+}
+
+function availableRewardItems(snake: SnakeState, cfg: SimConfig): RewardItem[] {
+  const items: RewardItem[] = [];
+  if (snake.shots < cfg.maxShots) items.push("shot");
+  if (snake.rays < cfg.maxRays) items.push("ray");
+  if (snake.mushrooms < cfg.maxMushrooms) items.push("mushroom");
+  return items;
+}
+
+function grantRewardItem(arena: ArenaState, snake: SnakeState, rng: Rng): void {
+  if (!snake.alive) return;
+  const cfg = arena.config;
+  const items = availableRewardItems(snake, cfg);
+  if (items.length === 0) return;
+
+  const item = rng.pick(items);
+  if (item === "shot") {
+    snake.shots = Math.min(cfg.maxShots, snake.shots + cfg.shotsPerCorrect);
+  } else if (item === "ray") {
+    snake.rays = Math.min(cfg.maxRays, snake.rays + cfg.raysPerCorrect);
+  } else {
+    snake.mushrooms = Math.min(cfg.maxMushrooms, snake.mushrooms + cfg.mushroomsPerReward);
+  }
+  arena.events.push({ type: "itemAwarded", id: snake.id, item, x: snake.headX, y: snake.headY });
+}
+
+function updateItemRolls(arena: ArenaState, snake: SnakeState, dt: number, rng: Rng): void {
+  if (snake.pendingItemRolls.length === 0) return;
+  const pending: SnakeState["pendingItemRolls"] = [];
+  for (const roll of snake.pendingItemRolls) {
+    const next = { ...roll, timer: roll.timer - dt };
+    if (next.timer <= 0) grantRewardItem(arena, snake, rng);
+    else pending.push(next);
+  }
+  snake.pendingItemRolls = pending;
+}
+
+function useMushroomTurbo(arena: ArenaState, snake: SnakeState): void {
+  if (!snake.alive || snake.mushrooms <= 0 || snake.mushroomTurboTimer > 0) return;
+  snake.mushrooms--;
+  snake.mushroomTurboTimer = arena.config.mushroomTurboSeconds;
+  arena.events.push({
+    type: "mushroomTurbo",
+    id: snake.id,
+    x: snake.headX,
+    y: snake.headY,
+    duration: arena.config.mushroomTurboSeconds,
   });
 }
 
@@ -556,6 +673,7 @@ export function stepArena(
   fires: FireInputs = new Set(),
   rays: RayInputs = new Set(),
   answers: AnswerInputs = new Map(),
+  boosts: BoostInputs = new Set(),
 ): void {
   arena.events = [];
   const rng = new Rng(arena.rngState);
@@ -580,6 +698,15 @@ export function stepArena(
     if (snake) fireRay(arena, snake);
   }
 
+  for (const id of boosts) {
+    const snake = arena.snakes.find((s) => s.id === id);
+    if (snake) useMushroomTurbo(arena, snake);
+  }
+
+  for (const snake of arena.snakes) {
+    if (snake.alive) updateItemRolls(arena, snake, dt, rng);
+  }
+
   for (const [id, answerId] of answers) {
     const snake = arena.snakes.find((s) => s.id === id);
     if (!snake || !snake.alive || snake.challengePhase !== "active" || snake.answered) continue;
@@ -590,11 +717,14 @@ export function stepArena(
   // 2. Move every living snake; resolve walls + self-collision per snake.
   for (const snake of arena.snakes) {
     if (!snake.alive) continue;
-    if (snake.spawnGrace > 0) snake.spawnGrace = Math.max(0, snake.spawnGrace - dt);
+    updateSpawnGrace(arena, snake, dt);
     if (snake.challengeShield > 0) snake.challengeShield = Math.max(0, snake.challengeShield - dt);
     if (snake.rayShrinkTimer > 0) {
       snake.rayShrinkTimer = Math.max(0, snake.rayShrinkTimer - dt);
       if (snake.rayShrinkTimer === 0) restoreRayShrink(arena, snake);
+    }
+    if (snake.mushroomTurboTimer > 0) {
+      snake.mushroomTurboTimer = Math.max(0, snake.mushroomTurboTimer - dt);
     }
     advanceSnake(snake, cfg, dt);
     const wallDied = handleWalls(snake, cfg);
@@ -675,6 +805,7 @@ export class Arena {
   private steers: SteerInputs = {};
   private fires = new Set<string>(); // snake ids that requested a shot this tick
   private rays = new Set<string>(); // snake ids that requested a shrink ray this tick
+  private boosts = new Set<string>(); // snake ids that used a turbo mushroom this tick
   private answers = new Map<string, number>(); // snake id -> clicked answer id
 
   constructor(config: SimConfig, level: LevelId, seed: number) {
@@ -690,6 +821,7 @@ export class Arena {
     delete this.steers[id];
     this.fires.delete(id);
     this.rays.delete(id);
+    this.boosts.delete(id);
     this.answers.delete(id);
   }
 
@@ -706,6 +838,10 @@ export class Arena {
     this.rays.add(id);
   }
 
+  requestBoost(id: string): void {
+    this.boosts.add(id);
+  }
+
   requestAnswer(id: string, answerId: number): void {
     this.answers.set(id, answerId);
   }
@@ -715,9 +851,10 @@ export class Arena {
   }
 
   step(dt: number): void {
-    stepArena(this.state, dt, this.steers, this.fires, this.rays, this.answers);
+    stepArena(this.state, dt, this.steers, this.fires, this.rays, this.answers, this.boosts);
     this.fires.clear();
     this.rays.clear();
+    this.boosts.clear();
     this.answers.clear();
   }
 

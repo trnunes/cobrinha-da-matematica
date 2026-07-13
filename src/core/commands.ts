@@ -13,7 +13,7 @@ export interface SteerCommand {
   angle: number;
 }
 
-/** Fire a math-shot (earned by answering correctly) along the current heading. */
+/** Fire a roulette shot along the current heading. */
 export interface FireCommand {
   type: "fire";
 }
@@ -52,6 +52,9 @@ export type FireInputs = ReadonlySet<string>;
 
 /** Snake ids that pressed RAY this tick. */
 export type RayInputs = ReadonlySet<string>;
+
+/** Snake ids that used one turbo mushroom this tick. */
+export type BoostInputs = ReadonlySet<string>;
 
 /** Latest clicked answer id per snake for this tick. */
 export type AnswerInputs = ReadonlyMap<string, number>;

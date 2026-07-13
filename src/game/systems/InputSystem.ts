@@ -29,7 +29,7 @@ export class InputSystem {
   private screenX = 0;
   private screenY = 0;
   private lastAngle = -Math.PI / 2;
-  /** Screen rect (e.g. the FIRE button) where a press must NOT start a steer. */
+  /** Screen rect (e.g. power buttons) where a press must NOT start a steer. */
   private exclusion: Phaser.Geom.Rectangle | null = null;
 
   constructor(private scene: Phaser.Scene) {
@@ -53,18 +53,18 @@ export class InputSystem {
 
   private onPointerDown(pointer: Phaser.Input.Pointer): void {
     // Ignore drags that start in the HUD band (so tapping pause doesn't steer)
-    // or on the FIRE button (so the shooting thumb doesn't also steer).
+    // or on a power button (so the action thumb doesn't also steer).
     if (pointer.y < HUD_HEIGHT) return;
     if (this.exclusion?.contains(pointer.x, pointer.y)) return;
     // The first finger in the play area owns steering; a second finger (tapping
-    // FIRE) is left for the button and can't hijack the steer.
+    // a power) is left for the button and can't hijack the steer.
     if (this.pointerId !== null && this.pointerId !== pointer.id) return;
     this.pointerId = pointer.id;
     this.dragging = true;
     this.store(pointer);
   }
 
-  /** Mark a screen rect (the FIRE button) as off-limits for steering. */
+  /** Mark a screen rect (power buttons) as off-limits for steering. */
   setExclusionRect(x: number, y: number, w: number, h: number): void {
     if (!this.exclusion) this.exclusion = new Phaser.Geom.Rectangle(x, y, w, h);
     else this.exclusion.setTo(x, y, w, h);
@@ -75,7 +75,7 @@ export class InputSystem {
   }
 
   private onPointerUp(pointer: Phaser.Input.Pointer): void {
-    // Only the steering finger lifting ends the steer — lifting the FIRE thumb
+    // Only the steering finger lifting ends the steer — lifting the action thumb
     // (a different pointer) must not stop the snake from turning.
     if (pointer.id !== this.pointerId) return;
     this.dragging = false;

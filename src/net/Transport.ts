@@ -38,6 +38,9 @@ export interface Transport {
   /** Use one shrink-ray charge on the nearest eligible opponent. */
   ray(): void;
 
+  /** Use one turbo mushroom charge for a short escape boost. */
+  boost(): void;
+
   /** Submit one clicked answer bubble as a simple button action. */
   answer(answerId: number): void;
 

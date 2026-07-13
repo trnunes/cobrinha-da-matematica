@@ -20,9 +20,11 @@ interface SnakeRender {
   head: Phaser.GameObjects.Image;
   eyes: Phaser.GameObjects.Image;
   halo: Phaser.GameObjects.Image | null;
+  turboGlow: Phaser.GameObjects.Image;
   shield: Phaser.GameObjects.Image;
   bodyShields: Phaser.GameObjects.Image[];
   shielded: boolean;
+  turboActive: boolean;
   label: Phaser.GameObjects.Text;
   bodies: Phaser.GameObjects.Image[];
   trail: Point[];
@@ -67,6 +69,13 @@ export class SnakesView {
       .image(0, 0, TEXTURE.snakeEyes)
       .setDepth(DEPTH.snakeEyes)
       .setDisplaySize(this.headSize, this.headSize);
+    const turboGlow = this.scene.add
+      .image(0, 0, TEXTURE.particle)
+      .setDepth(DEPTH.selfRing)
+      .setDisplaySize(this.headSize * 1.9, this.headSize * 1.9)
+      .setTint(PALETTE.warn)
+      .setAlpha(0.6)
+      .setVisible(false);
     const shield = this.scene.add
       .image(0, 0, TEXTURE.shield)
       .setDepth(DEPTH.shield)
@@ -82,9 +91,11 @@ export class SnakesView {
       head,
       eyes,
       halo: null,
+      turboGlow,
       shield,
       bodyShields: [],
       shielded: false,
+      turboActive: false,
       label,
       bodies: [],
       trail: [],
@@ -113,6 +124,7 @@ export class SnakesView {
       r.isSelf = snake.id === selfId;
       r.length = snake.length;
       r.shielded = snake.shielded;
+      r.turboActive = snake.turboActive;
 
       // Record the head sample (skip if it barely moved, to bound the trail).
       const last = r.trail[0];
@@ -177,6 +189,13 @@ export class SnakesView {
       r.eyes.setPosition(head.x, head.y).setRotation(heading);
       r.label.setPosition(head.x, head.y - this.headSize * 0.8);
       if (r.halo) r.halo.setPosition(head.x, head.y);
+      if (r.turboActive) {
+        r.turboGlow.setVisible(true).setPosition(head.x, head.y);
+        r.turboGlow.rotation -= 0.08;
+        r.turboGlow.setScale(1 + Math.sin(this.scene.time.now / 75) * 0.08);
+      } else if (r.turboGlow.visible) {
+        r.turboGlow.setVisible(false);
+      }
 
       if (r.shielded) {
         // Slowly spin the force-field ring so the armor reads as "active".
@@ -266,6 +285,7 @@ export class SnakesView {
     r.head.destroy();
     r.eyes.destroy();
     r.halo?.destroy();
+    r.turboGlow.destroy();
     r.shield.destroy();
     r.label.destroy();
     for (const b of r.bodies) b.destroy();

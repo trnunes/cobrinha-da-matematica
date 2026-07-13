@@ -401,6 +401,60 @@ function drawRayButton(ctx: Ctx, w: number, h: number): void {
   ctx.stroke();
 }
 
+/** Round turbo-mushroom button: green cap for a short escape burst. */
+function drawMushroomButton(ctx: Ctx, w: number, h: number): void {
+  const cx = w / 2;
+  const cy = h / 2;
+  const r = w / 2 - 3;
+  ctx.fillStyle = rgba(0x0f172a, 0.18);
+  ctx.beginPath();
+  ctx.arc(cx, cy + 3, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  const fill = ctx.createLinearGradient(0, cy - r, 0, cy + r);
+  fill.addColorStop(0, hex(0xbbf7d0));
+  fill.addColorStop(1, hex(0x16a34a));
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = rgba(0xffffff, 0.9);
+  ctx.lineWidth = Math.max(4, r * 0.1);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.72, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = hex(0xfef3c7);
+  ctx.strokeStyle = rgba(0x14532d, 0.75);
+  ctx.lineWidth = Math.max(3, r * 0.07);
+  roundRectPath(ctx, cx - r * 0.24, cy - r * 0.02, r * 0.48, r * 0.5, r * 0.12);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = hex(0xef4444);
+  ctx.strokeStyle = rgba(0xffffff, 0.95);
+  ctx.lineWidth = Math.max(3, r * 0.08);
+  ctx.beginPath();
+  ctx.arc(cx, cy - r * 0.08, r * 0.48, Math.PI, 0);
+  ctx.lineTo(cx + r * 0.48, cy + r * 0.02);
+  ctx.quadraticCurveTo(cx, cy + r * 0.22, cx - r * 0.48, cy + r * 0.02);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = rgba(0xffffff, 0.95);
+  for (const [dx, dy, s] of [
+    [-0.25, -0.06, 0.12],
+    [0, -0.23, 0.14],
+    [0.24, -0.04, 0.1],
+  ] as const) {
+    ctx.beginPath();
+    ctx.arc(cx + r * dx, cy + r * dy, r * s, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 /** Force-field ring drawn around a spawn-protected ("armored") snake's head. */
 function drawShield(ctx: Ctx, w: number, h: number): void {
   const cx = w / 2;
@@ -529,4 +583,5 @@ export function generateAllTextures(scene: Phaser.Scene): void {
   canvasTexture(scene, TEXTURE.touchRing, 96, 96, drawTouchRing);
   canvasTexture(scene, TEXTURE.fireButton, 128, 128, drawFireButton);
   canvasTexture(scene, TEXTURE.rayButton, 128, 128, drawRayButton);
+  canvasTexture(scene, TEXTURE.mushroomButton, 128, 128, drawMushroomButton);
 }

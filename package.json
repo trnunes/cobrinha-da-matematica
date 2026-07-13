@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite",
     "dev:host": "vite --host",
-    "dev:party": "partykit dev",
+    "dev:party": "partykit dev --port 1999 --no-hotkeys",
     "deploy:party": "partykit deploy",
     "deploy:all": "npm run build && partykit deploy",
     "build": "tsc --noEmit && vite build",

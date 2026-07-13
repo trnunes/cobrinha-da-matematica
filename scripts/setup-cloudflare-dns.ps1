@@ -47,13 +47,27 @@ function Invoke-CloudflareApi {
   try {
     $response = Invoke-RestMethod @params
   } catch {
+    $status = ""
+    $bodyText = ""
+
     if ($_.Exception.Response) {
-      $stream = $_.Exception.Response.GetResponseStream()
-      $reader = [System.IO.StreamReader]::new($stream)
-      throw $reader.ReadToEnd()
+      try {
+        $status = " HTTP $([int]$_.Exception.Response.StatusCode) $($_.Exception.Response.StatusDescription)"
+        $stream = $_.Exception.Response.GetResponseStream()
+        if ($stream) {
+          $reader = [System.IO.StreamReader]::new($stream)
+          $bodyText = $reader.ReadToEnd()
+        }
+      } catch {
+        $bodyText = ""
+      }
     }
 
-    throw
+    if (-not $bodyText) {
+      $bodyText = $_.Exception.Message
+    }
+
+    throw "Cloudflare API failed:$status $Method $Path`n$bodyText"
   }
 
   if (-not $response.success) {

@@ -66,6 +66,7 @@ function makeConfig(over: Partial<SimConfig> = {}): SimConfig {
     correctBoostSegments: 6,
     correctBaseScore: 10,
     wrongShrinkSegments: 1,
+    itemRollDelaySeconds: 1,
     shotsPerCorrect: 1,
     maxShots: 3,
     shotDamageFraction: 0.3,
@@ -74,6 +75,10 @@ function makeConfig(over: Partial<SimConfig> = {}): SimConfig {
     rayShrinkSeconds: 10,
     raySpeedMultiplier: 0.8,
     rayRange: 640,
+    mushroomsPerReward: 1,
+    maxMushrooms: 2,
+    mushroomTurboSeconds: 2.5,
+    mushroomTurboSpeedMultiplier: 1.3,
     projectileSpeed: 520,
     projectileRadius: 9,
     projectileRangeSeconds: 1.1,
@@ -350,7 +355,7 @@ describe("letters challenge (phonics)", () => {
     for (const l of labels) expect(VOWELS).toContain(l);
   });
 
-  it("letters mode: orbs carry letters and the correct one boosts + earns a shot", () => {
+  it("letters mode: orbs carry letters and the correct one boosts + starts item roulette", () => {
     const cfg = makeConfig({ challengeKind: "letters", botTarget: 0 });
     const arena = createArena(cfg, "comecando", 5);
     const snake = addHuman(arena, "p1", "Eu");
@@ -366,8 +371,10 @@ describe("letters challenge (phonics)", () => {
     stepArena(arena, DT, {});
     expect(snake.correct).toBe(1);
     expect(snake.segmentCount).toBe(before + cfg.correctBoostSegments);
-    expect(snake.shots).toBe(cfg.shotsPerCorrect);
-    expect(snake.rays).toBe(cfg.raysPerCorrect);
+    expect(snake.shots).toBe(0);
+    expect(snake.rays).toBe(0);
+    expect(snake.mushrooms).toBe(0);
+    expect(snake.pendingItemRolls).toHaveLength(1);
   });
 });
 
@@ -407,7 +414,7 @@ describe("english challenge", () => {
     expect(answerCountForSnake(snake, cfg)).toBe(6);
   });
 
-  it("english mode uses progressive option count and preserves shot/ray rewards", () => {
+  it("english mode uses progressive option count and starts item roulette", () => {
     const cfg = makeConfig({ challengeKind: "english", botTarget: 0, foodTarget: 0 });
     const arena = createArena(cfg, "praticando", 33);
     const snake = addHuman(arena, "p1", "Eu", "praticando", "english");
@@ -423,8 +430,10 @@ describe("english challenge", () => {
 
     expect(snake.correct).toBe(1);
     expect(snake.segmentCount).toBe(before + cfg.correctBoostSegments);
-    expect(snake.shots).toBe(cfg.shotsPerCorrect);
-    expect(snake.rays).toBe(cfg.raysPerCorrect);
+    expect(snake.shots).toBe(0);
+    expect(snake.rays).toBe(0);
+    expect(snake.mushrooms).toBe(0);
+    expect(snake.pendingItemRolls).toHaveLength(1);
 
     snake.streak = 4;
     startSnakeChallenge(arena, snake, rng);
@@ -515,11 +524,10 @@ describe("snake-vs-snake collisions", () => {
     expect(kills.every((k) => k.killer === null)).toBe(true);
   });
 
-  it("spawn grace protects a fresh snake from collisions, then expires", () => {
-    // A just-spawned snake parked against a stationary snake's body: while its
-    // grace is active stepArena must not kill it (even though its head is ramming);
-    // once grace lapses, the collision death lands. Zero the speeds + re-seed the
-    // bodies so the geometry is stable and predictable each tick.
+  it("spawn grace stays active until a fresh snake is clear of other snakes", () => {
+    // A just-spawned snake parked against a stationary snake's body must not
+    // become lethal as soon as its timer reaches zero. Protection remains until
+    // the fresh snake is physically clear.
     const cfg = makeConfig({ spawnGraceSeconds: 3, foodTarget: 0, botTarget: 0 });
     const arena = createArena(cfg, "comecando", 8);
     const rng = new Rng(arena.rngState);
@@ -559,12 +567,21 @@ describe("snake-vs-snake collisions", () => {
     stepArena(arena, DT, {});
     expect(fresh.alive).toBe(true); // protected
 
-    for (let i = 0; i < Math.ceil(3 / DT) + 2 && fresh.alive; i++) {
+    for (let i = 0; i < Math.ceil(3 / DT) + 2; i++) {
       pin();
       stepArena(arena, DT, {});
     }
-    expect(fresh.alive).toBe(false); // grace lapsed → collision kills the rammer
+    expect(fresh.alive).toBe(true);
     expect(wall.alive).toBe(true); // it never rammed anyone
+    expect(fresh.spawnGrace).toBeGreaterThan(0);
+
+    fresh.headX = 1400;
+    fresh.headY = 1400;
+    seedTrail(fresh, cfg);
+    recomputeSegments(fresh, cfg);
+    for (let i = 0; i < Math.ceil(0.3 / DT) + 2; i++) stepArena(arena, DT, {});
+    expect(fresh.alive).toBe(true);
+    expect(fresh.spawnGrace).toBe(0);
   });
 
   it("a spawn-protected snake cannot kill another snake by appearing too close", () => {
@@ -613,7 +630,7 @@ describe("snake-vs-snake collisions", () => {
 });
 
 describe("math shooting", () => {
-  it("a correct answer earns a shot, capped at maxShots", () => {
+  it("a correct answer schedules one roulette item after 1 second", () => {
     const arena = createArena(SOLO, "comecando", 1);
     const rng = new Rng(arena.rngState);
     const s = createSnake(arena, { id: "a", name: "A", isBot: false }, rng);
@@ -636,11 +653,34 @@ describe("math shooting", () => {
     };
 
     eatCorrect();
-    expect(s.shots).toBe(SOLO.shotsPerCorrect);
-    expect(s.rays).toBe(SOLO.raysPerCorrect);
-    for (let i = 0; i < 10; i++) eatCorrect();
-    expect(s.shots).toBe(SOLO.maxShots); // can't hoard past the cap
+    expect(s.shots).toBe(0);
+    expect(s.rays).toBe(0);
+    expect(s.mushrooms).toBe(0);
+    expect(s.pendingItemRolls).toHaveLength(1);
+    expect(arena.events).toContainEqual(
+      expect.objectContaining({ type: "itemRoll", id: "a", duration: SOLO.itemRollDelaySeconds }),
+    );
+
+    run(arena, Math.ceil(SOLO.itemRollDelaySeconds / DT) + 1);
+    expect(s.pendingItemRolls).toHaveLength(0);
+    expect(s.shots + s.rays + s.mushrooms).toBe(1);
+    expect(arena.events).toContainEqual(expect.objectContaining({ type: "itemAwarded", id: "a" }));
+  });
+
+  it("roulette avoids capped items", () => {
+    const arena = createArena(SOLO, "comecando", 91);
+    const s = addHuman(arena, "a", "A");
+    s.speed = 0;
+    s.shots = SOLO.maxShots;
+    s.rays = SOLO.maxRays;
+    s.pendingItemRolls.push({ timer: 0, x: s.headX, y: s.headY });
+
+    stepArena(arena, DT, {});
+
+    expect(s.shots).toBe(SOLO.maxShots);
     expect(s.rays).toBe(SOLO.maxRays);
+    expect(s.mushrooms).toBe(1);
+    expect(arena.events).toContainEqual(expect.objectContaining({ type: "itemAwarded", item: "mushroom" }));
   });
 
   it("firing spends a shot and launches a bolt; no ammo does nothing", () => {
@@ -656,6 +696,36 @@ describe("math shooting", () => {
     stepArena(arena, DT, {}, new Set(["a"]));
     expect(arena.projectiles).toHaveLength(1);
     expect(a.shots).toBe(1); // one spent
+  });
+
+  it("a turbo mushroom gives a short escape speed boost", () => {
+    const cfg = makeConfig({
+      botTarget: 0,
+      foodTarget: 0,
+      spawnGraceSeconds: 0,
+      challengeFirstDelaySeconds: 999,
+      challengeIntervalSeconds: 999,
+      collision: { wallMode: "soft", selfCollision: false, neckGraceSegments: 8 },
+    });
+    const arena = createArena(cfg, "comecando", 92);
+    const a = addHuman(arena, "a", "A");
+    a.speed = 100;
+    a.heading = 0;
+    a.targetHeading = 0;
+    a.mushrooms = 1;
+    const beforeX = a.headX;
+
+    stepArena(arena, DT, {}, new Set(), new Set(), new Map(), new Set(["a"]));
+
+    expect(a.mushrooms).toBe(0);
+    expect(a.mushroomTurboTimer).toBeGreaterThan(cfg.mushroomTurboSeconds - DT - 0.001);
+    expect(a.headX - beforeX).toBeCloseTo(a.speed * cfg.mushroomTurboSpeedMultiplier * DT, 6);
+    expect(arena.events).toContainEqual(
+      expect.objectContaining({ type: "mushroomTurbo", id: "a", duration: cfg.mushroomTurboSeconds }),
+    );
+
+    run(arena, Math.ceil(cfg.mushroomTurboSeconds / DT) + 1);
+    expect(a.mushroomTurboTimer).toBe(0);
   });
 
   it("a ray shrinks the nearest enemy to screw-size and restores after 10s", () => {

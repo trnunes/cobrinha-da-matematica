@@ -18,7 +18,7 @@ function reasonMessage(reason: DeathReason | null, correct: number): string {
     case "self":
       return "A cobrinha se enrolou!";
     case "snake":
-      return "Outra cobra te pegou!";
+      return "Voc\u00ea encostou em outra cobra!";
     case "shot":
       return "Você foi atingido por um tiro!";
     case "quit":

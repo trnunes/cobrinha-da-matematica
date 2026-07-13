@@ -85,6 +85,9 @@ export default class ArenaServer implements Party.Server {
       case "ray":
         this.arena.requestRay(sender.id);
         break;
+      case "boost":
+        this.arena.requestBoost(sender.id);
+        break;
       case "answer":
         if (Number.isFinite(msg.answerId)) this.arena.requestAnswer(sender.id, msg.answerId);
         break;

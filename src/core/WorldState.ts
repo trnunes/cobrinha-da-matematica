@@ -19,6 +19,7 @@ export type ChallengeKind = "math" | "letters" | "english";
 export type WallMode = "soft" | "deadly";
 export type DeathReason = "wall" | "self" | "snake" | "quit" | "shot";
 export type ChallengePhase = "idle" | "active";
+export type RewardItem = "shot" | "ray" | "mushroom";
 
 export interface CollisionConfig {
   wallMode: WallMode;
@@ -73,7 +74,8 @@ export interface SimConfig {
   correctBaseScore: number;
   wrongShrinkSegments: number; // gentle penalty
 
-  // Math shooting — a correct answer earns a shot the snake can fire at another.
+  // Item roulette: a correct answer reveals one of these rewards after a delay.
+  itemRollDelaySeconds: number;
   shotsPerCorrect: number; // ammo granted per correct answer
   maxShots: number; // stockpile cap (can't hoard)
   shotDamageFraction: number; // fraction of body lost when a bolt hits a grown snake
@@ -82,6 +84,10 @@ export interface SimConfig {
   rayShrinkSeconds: number; // how long the ray keeps the snake at screw-size
   raySpeedMultiplier: number; // movement multiplier while the ray effect is active
   rayRange: number; // max distance for instant shrink ray target selection
+  mushroomsPerReward: number; // turbo mushrooms granted by one roulette result
+  maxMushrooms: number; // stockpile cap for turbo mushrooms
+  mushroomTurboSeconds: number; // short escape window
+  mushroomTurboSpeedMultiplier: number; // movement multiplier while turbo is active
   projectileSpeed: number; // px/s (well above snake speed so it catches up)
   projectileRadius: number;
   projectileRangeSeconds: number; // lifetime before it fizzles (range = speed × this)
@@ -123,7 +129,7 @@ export interface DeathFood extends Orb {
   availableTick?: number; // lets newly dropped mass appear before it can be eaten
 }
 
-/** A flying shot earned by answering a math challenge correctly. */
+/** A flying shot earned by the item roulette. */
 export interface Projectile {
   id: number;
   ownerId: string;
@@ -189,6 +195,12 @@ export interface DeathDebug {
   nearestProjectile: DeathDebugProjectile | null;
 }
 
+export interface PendingItemRoll {
+  timer: number;
+  x: number;
+  y: number;
+}
+
 /**
  * One snake in the arena. Each is fully self-contained (own trail, scoring and
  * answer orbs) so a snake can be added/removed without touching the others.
@@ -217,11 +229,13 @@ export interface SnakeState {
   deathDebug: DeathDebug | null;
   spawnGrace: number; // seconds of spawn protection remaining (0 = vulnerable)
   challengeShield: number; // seconds of correct-answer shield remaining (0 = vulnerable)
-  shots: number; // earned-by-math ammo, ready to fire
-  rays: number; // earned shrink-ray charges, ready to use
+  shots: number; // roulette ammo, ready to fire
+  rays: number; // roulette shrink-ray charges, ready to use
+  mushrooms: number; // earned turbo mushrooms, ready to use
   rayShrinkTimer: number; // seconds left in the temporary shrink effect
   rayRestoreSegments: number | null; // size to restore to when the effect ends
   raySpeedMultiplier: number; // speed multiplier while the temporary shrink effect is active
+  mushroomTurboTimer: number; // seconds left in the temporary escape turbo
 
   // Scoring (per snake).
   score: number;
@@ -241,6 +255,7 @@ export interface SnakeState {
   challengeTimer: number; // idle: time to next; active: time left to answer
   answers: AnswerOrb[]; // this snake's answer ring for its current challenge
   answered: boolean; // already resolved this challenge round?
+  pendingItemRolls: PendingItemRoll[]; // Mario-Kart-style rewards waiting to reveal
 
   // Bot steering memory (deterministic; unused for humans).
   botTimer: number;
@@ -263,6 +278,9 @@ export type SimEvent =
   | { type: "wrong"; id: string; correctValue: string; x: number; y: number }
   | { type: "challengeExpire"; id: string }
   | { type: "speedUp"; id: string; speed: number }
+  | { type: "itemRoll"; id: string; x: number; y: number; duration: number }
+  | { type: "itemAwarded"; id: string; item: RewardItem; x: number; y: number }
+  | { type: "mushroomTurbo"; id: string; x: number; y: number; duration: number }
   | { type: "kill"; killerId: string; victimId: string; x: number; y: number }
   | { type: "fire"; id: string; x: number; y: number; heading: number }
   | { type: "shotHit"; shooterId: string; victimId: string; x: number; y: number; lost: number; killed: boolean }

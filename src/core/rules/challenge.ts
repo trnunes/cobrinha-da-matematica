@@ -72,8 +72,7 @@ export function resolveAnswer(arena: ArenaState, snake: SnakeState, index: numbe
     const gained = cfg.correctBaseScore * snake.multiplier;
     snake.score += gained;
     snake.segmentCount += cfg.correctBoostSegments;
-    snake.shots = Math.min(cfg.maxShots, snake.shots + cfg.shotsPerCorrect);
-    snake.rays = Math.min(cfg.maxRays, snake.rays + cfg.raysPerCorrect);
+    snake.pendingItemRolls.push({ timer: cfg.itemRollDelaySeconds, x: orb.x, y: orb.y });
     snake.challengeShield = Math.max(snake.challengeShield, cfg.challengeShieldSeconds);
 
     if (snake.correct % cfg.speedIncreaseEvery === 0) {
@@ -93,6 +92,13 @@ export function resolveAnswer(arena: ArenaState, snake: SnakeState, index: numbe
       streak: snake.streak,
       x: orb.x,
       y: orb.y,
+    });
+    arena.events.push({
+      type: "itemRoll",
+      id: snake.id,
+      x: orb.x,
+      y: orb.y,
+      duration: cfg.itemRollDelaySeconds,
     });
   } else {
     snake.streak = 0;

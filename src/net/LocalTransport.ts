@@ -82,6 +82,10 @@ export class LocalTransport implements Transport {
     this.arena.requestRay(this.selfId);
   }
 
+  boost(): void {
+    this.arena.requestBoost(this.selfId);
+  }
+
   answer(answerId: number): void {
     this.arena.requestAnswer(this.selfId, answerId);
   }

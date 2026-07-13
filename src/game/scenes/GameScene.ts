@@ -7,7 +7,15 @@
  * leaderboard are screen-pinned and reflow on RESIZE (any orientation).
  */
 import Phaser from "phaser";
-import type { AnswerOrb, ChallengeKind, CollisionConfig, DeathDebug, LevelId, SimConfig } from "../../core/WorldState";
+import type {
+  AnswerOrb,
+  ChallengeKind,
+  CollisionConfig,
+  DeathDebug,
+  DeathReason,
+  LevelId,
+  SimConfig,
+} from "../../core/WorldState";
 import { accuracyOf, computeStars } from "../../core/rules/scoring";
 import { LocalTransport } from "../../net/LocalTransport";
 import { SocketTransport } from "../../net/SocketTransport";
@@ -42,9 +50,24 @@ import { SCENE_KEYS, type GameOverData, type GameStartData } from "../types";
 type PauseReason = "user" | "blur";
 type DebugWindow = Window & {
   __snap?: ClientSnapshot;
-  __lastDeathDebug?: unknown;
-  __deathDebugLog?: unknown[];
+  __lastDeathDebug?: DeathDebugLogEntry;
+  __deathDebugLog?: DeathDebugLogEntry[];
 };
+
+type DeathDebugLogEntry = {
+  key: string;
+  source: string;
+  receivedAt: string;
+  id: string;
+  name: string;
+  isSelf: boolean;
+  reason: DeathReason;
+  summary: string;
+  debug: DeathDebug;
+};
+
+const DEATH_DEBUG_STORAGE_KEY = "snaked:death-debug-log";
+const DEATH_DEBUG_MAX_ENTRIES = 50;
 
 export class GameScene extends Phaser.Scene {
   private level: LevelId = "comecando";
@@ -82,10 +105,13 @@ export class GameScene extends Phaser.Scene {
   private pauseButton!: Phaser.GameObjects.Image;
   private fireButton!: Phaser.GameObjects.Image;
   private rayButton!: Phaser.GameObjects.Image;
+  private mushroomButton!: Phaser.GameObjects.Image;
   private ammoText!: Phaser.GameObjects.Text;
   private rayText!: Phaser.GameObjects.Text;
+  private mushroomText!: Phaser.GameObjects.Text;
   private lastShots = 0;
   private lastRays = 0;
+  private lastMushrooms = 0;
 
   // The letter+word the player's own challenge is currently asking, captured when
   // it first flashes so the success narration matches the pictured word even if
@@ -110,6 +136,10 @@ export class GameScene extends Phaser.Scene {
   private finished = false;
   private lastMultiplier = 1;
   private isPhone = false;
+  private deathDebugEnabled = false;
+  private deathDebugSeen = new Set<string>();
+  private deathDebugEntries: DeathDebugLogEntry[] = [];
+  private snakeNames = new Map<string, string>();
 
   private pauseReasons: Record<PauseReason, boolean> = { user: false, blur: false };
 
@@ -135,9 +165,14 @@ export class GameScene extends Phaser.Scene {
     this.lastMultiplier = 1;
     this.lastShots = 0;
     this.lastRays = 0;
+    this.lastMushrooms = 0;
     this.prev = null;
     this.curr = null;
     this.interpMs = 0;
+    this.deathDebugEnabled = this.shouldEnableDeathDebug();
+    this.deathDebugSeen.clear();
+    this.deathDebugEntries = [];
+    this.snakeNames.clear();
     this.pauseReasons = { user: false, blur: false };
     if (this.challengeKind === "letters") this.speech.unlock("pt-BR");
     if (this.challengeKind === "english") this.speech.unlock("en-US");
@@ -167,6 +202,7 @@ export class GameScene extends Phaser.Scene {
     this.input.keyboard?.on("keydown-ESC", () => this.toggleUserPause());
     this.input.keyboard?.on("keydown-SPACE", () => this.tryFire());
     this.input.keyboard?.on("keydown-R", () => this.tryRay());
+    this.input.keyboard?.on("keydown-M", () => this.tryMushroom());
     document.addEventListener("visibilitychange", this.onVisibility);
     window.addEventListener("blur", this.onWindowBlur);
     this.scale.on(Phaser.Scale.Events.RESIZE, this.relayout, this);
@@ -275,6 +311,7 @@ export class GameScene extends Phaser.Scene {
     this.prev = this.curr ?? snap;
     this.curr = snap;
     this.interpMs = 0;
+    this.indexSnakeNames(snap);
 
     if (this.ready) this.snakes.sync(snap.snakes, snap.selfId);
 
@@ -324,6 +361,30 @@ export class GameScene extends Phaser.Scene {
           if (this.challengeKind === "letters") this.speech.say("Quase! Tenta de novo.");
           if (this.challengeKind === "english") this.speech.sayEnglish(event.correctValue);
           this.lastMultiplier = 1;
+          break;
+        }
+        case "itemRoll": {
+          if (event.id === this.selfId) {
+            this.floating.spawn(event.x, event.y - 96, "Sorteando...", PALETTE.textSoft, 24);
+          }
+          break;
+        }
+        case "itemAwarded": {
+          if (event.id !== this.selfId) break;
+          const label =
+            event.item === "shot" ? "Tiro!" : event.item === "ray" ? "Raio!" : "Cogumelo turbo!";
+          const color = event.item === "shot" ? PALETTE.danger : event.item === "ray" ? 0x0284c7 : PALETTE.warn;
+          this.particles.burst(event.x, event.y, color);
+          this.floating.spawn(event.x, event.y - 34, label, color, 28);
+          this.sfx.earn();
+          break;
+        }
+        case "mushroomTurbo": {
+          this.particles.burst(event.x, event.y, PALETTE.warn);
+          if (event.id === this.selfId) {
+            this.floating.spawn(event.x, event.y - 26, "Turbo!", PALETTE.warn, 30);
+            this.sfx.earn();
+          }
           break;
         }
         case "kill": {
@@ -390,8 +451,8 @@ export class GameScene extends Phaser.Scene {
           this.flashQuestion();
           break;
         case "dead":
+          this.recordDeathDebug(event.debug, "dead-event", event.id);
           if (event.id === this.selfId) {
-            this.recordDeathDebug(event.debug, "dead-event");
             const deathText =
               event.reason === "wall"
                 ? "Parede!"
@@ -412,18 +473,41 @@ export class GameScene extends Phaser.Scene {
     }
 
     if (snap.me && !snap.me.alive && !this.finished) {
-      this.recordDeathDebug(snap.me.deathDebug, "dead-snapshot");
+      this.recordDeathDebug(snap.me.deathDebug, "dead-snapshot", snap.me.id);
       this.finish(snap);
     }
   }
 
-  private recordDeathDebug(debug: DeathDebug | null | undefined, source: string): void {
-    if (!debug || !import.meta.env.DEV) return;
-    const entry = { source, receivedAt: Date.now(), ...debug };
+  private indexSnakeNames(snap: ClientSnapshot): void {
+    for (const snake of snap.snakes) this.snakeNames.set(snake.id, snake.name);
+    for (const row of snap.leaderboard) this.snakeNames.set(row.id, row.name);
+    if (snap.me) this.snakeNames.set(snap.me.id, snap.me.id === this.selfId ? this.playerName : snap.me.id);
+  }
+
+  private recordDeathDebug(debug: DeathDebug | null | undefined, source: string, snakeId: string): void {
+    if (!debug || !this.deathDebugEnabled) return;
+    const key = `${debug.tick}:${snakeId}:${debug.reason}`;
+    if (this.deathDebugSeen.has(key)) return;
+    this.deathDebugSeen.add(key);
+
+    const name = this.snakeNames.get(snakeId) ?? (snakeId === this.selfId ? this.playerName : snakeId);
+    const entry: DeathDebugLogEntry = {
+      key,
+      source,
+      receivedAt: new Date().toISOString(),
+      id: snakeId,
+      name,
+      isSelf: snakeId === this.selfId,
+      reason: debug.reason,
+      summary: this.formatDeathDebugSummary(name, debug),
+      debug,
+    };
+    this.deathDebugEntries = [...this.deathDebugEntries, entry].slice(-DEATH_DEBUG_MAX_ENTRIES);
     const w = window as unknown as DebugWindow;
     w.__lastDeathDebug = entry;
-    w.__deathDebugLog = [...(w.__deathDebugLog ?? []), entry].slice(-20);
-    console.info("[snaked death debug]", entry);
+    w.__deathDebugLog = [...this.deathDebugEntries];
+    this.persistDeathDebugLog();
+    console.info(`[snaked death] ${entry.summary}`, entry);
   }
 
   private finish(snap: ClientSnapshot): void {
@@ -531,13 +615,68 @@ export class GameScene extends Phaser.Scene {
     this.pauseButton.on("pointerup", () => this.toggleUserPause());
   }
 
+  private shouldEnableDeathDebug(): boolean {
+    try {
+      return import.meta.env.DEV || new URLSearchParams(window.location.search).has("deathDebug");
+    } catch {
+      return import.meta.env.DEV;
+    }
+  }
+
+  private persistDeathDebugLog(): void {
+    try {
+      localStorage.setItem(DEATH_DEBUG_STORAGE_KEY, JSON.stringify(this.deathDebugEntries));
+    } catch {
+      // Debug-only persistence; ignore private-mode/quota failures.
+    }
+  }
+
+  private formatDeathDebugSummary(name: string, debug: DeathDebug): string {
+    const pos = `@${Math.round(debug.x)},${Math.round(debug.y)}`;
+    const base = `#${debug.tick} ${name}: ${this.deathReasonLabel(debug.reason)} len=${debug.length} ${pos}`;
+    if (debug.reason === "wall") return `${base} wall=${this.fmt(debug.wall.nearest)}`;
+    if (debug.reason === "shot" && debug.nearestProjectile) {
+      return `${base} proj=${debug.nearestProjectile.ownerId} dist=${this.fmt(debug.nearestProjectile.distance)} overlap=${this.fmt(debug.nearestProjectile.overlapMargin)}`;
+    }
+    if ((debug.reason === "snake" || debug.reason === "self") && debug.nearestSnake) {
+      const other = debug.nearestSnake;
+      const bodyDist = other.nearestBodySegmentDistance;
+      const detail = bodyDist === null
+        ? `head=${this.fmt(other.headDistance)}`
+        : `body=${this.fmt(bodyDist)} overlap=${this.fmt(other.overlapMargin)}`;
+      return `${base} near=${other.name}${other.isBot ? " bot" : ""} ${detail}`;
+    }
+    return `${base} nearestWall=${this.fmt(debug.wall.nearest)}`;
+  }
+
+  private deathReasonLabel(reason: DeathReason): string {
+    switch (reason) {
+      case "wall":
+        return "parede";
+      case "self":
+        return "proprio corpo";
+      case "snake":
+        return "cobra";
+      case "shot":
+        return "tiro";
+      case "quit":
+        return "saiu";
+      default:
+        return reason;
+    }
+  }
+
+  private fmt(value: number | null | undefined): string {
+    return value === null || value === undefined || !Number.isFinite(value) ? "-" : value.toFixed(1);
+  }
+
   /**
    * Thumb-reachable power buttons. On phones the left thumb drags to steer and
-   * the right thumb taps FIRE/ray; the exclusion rect keeps a press here from
-   * also steering. Desktop adds spacebar and R.
+   * the right thumb taps powers; the exclusion rect keeps a press here from
+   * also steering. Desktop adds spacebar, R and M.
    */
   private buildFireControl(): void {
-    const size = this.isPhone ? 104 : 88;
+    const size = this.isPhone ? 86 : 78;
     this.fireButton = this.add
       .image(0, 0, TEXTURE.fireButton)
       .setDisplaySize(size, size)
@@ -556,11 +695,24 @@ export class GameScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: true });
     this.rayButton.on("pointerdown", () => this.tryRay());
 
+    this.mushroomButton = this.add
+      .image(0, 0, TEXTURE.mushroomButton)
+      .setDisplaySize(size, size)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.pauseButton)
+      .setAlpha(0.4)
+      .setInteractive({ useHandCursor: true });
+    this.mushroomButton.on("pointerdown", () => this.tryMushroom());
+
     this.ammoText = addText(this, 0, 0, "", this.isPhone ? 26 : 22, PALETTE.danger)
       .setOrigin(0.5, 1)
       .setScrollFactor(0)
       .setDepth(DEPTH.pauseButton);
     this.rayText = addText(this, 0, 0, "", this.isPhone ? 26 : 22, 0x0284c7)
+      .setOrigin(0.5, 1)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.pauseButton);
+    this.mushroomText = addText(this, 0, 0, "", this.isPhone ? 26 : 22, PALETTE.warn)
       .setOrigin(0.5, 1)
       .setScrollFactor(0)
       .setDepth(DEPTH.pauseButton);
@@ -590,6 +742,20 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.transport.ray();
+  }
+
+  /** Use one turbo mushroom for a short escape burst. */
+  private tryMushroom(): void {
+    if (!this.ready || this.isPaused() || this.finished) return;
+    const mushrooms = this.curr?.me?.mushrooms ?? 0;
+    const active = (this.curr?.me?.mushroomTurboTimer ?? 0) > 0;
+    if (mushrooms <= 0 || active) {
+      this.tweens.killTweensOf(this.mushroomText);
+      this.mushroomText.setScale(1);
+      this.tweens.add({ targets: this.mushroomText, scale: 1.25, yoyo: true, duration: 110 });
+      return;
+    }
+    this.transport.boost();
   }
 
   private chooseAnswer(bubble: AnswerOrb): void {
@@ -644,25 +810,33 @@ export class GameScene extends Phaser.Scene {
 
     const shots = me?.shots ?? 0;
     const rays = me?.rays ?? 0;
+    const mushrooms = me?.mushrooms ?? 0;
+    const turboTimer = me?.mushroomTurboTimer ?? 0;
     this.ammoText.setText(shots > 0 ? `✦ ${shots}` : "");
     this.rayText.setText(rays > 0 ? `\u26a1 ${rays}` : "");
+    this.mushroomText.setText(mushrooms > 0 ? `x${mushrooms}` : turboTimer > 0 ? `${Math.ceil(turboTimer)}` : "");
     this.fireButton.setAlpha(shots > 0 ? 1 : 0.4);
     this.rayButton.setAlpha(rays > 0 ? 1 : 0.4);
+    this.mushroomButton.setAlpha(mushrooms > 0 && turboTimer <= 0 ? 1 : turboTimer > 0 ? 0.8 : 0.4);
     if (shots > this.lastShots) {
-      // Earned a shot — pop the ammo label and chime so the reward is felt.
+      // Pop the counter so the roulette result is felt.
       this.tweens.killTweensOf(this.ammoText);
       this.ammoText.setScale(1);
       this.tweens.add({ targets: this.ammoText, scale: 1.4, yoyo: true, duration: 150, ease: "Back.out" });
-      this.sfx.earn();
     }
     if (rays > this.lastRays) {
       this.tweens.killTweensOf(this.rayText);
       this.rayText.setScale(1);
       this.tweens.add({ targets: this.rayText, scale: 1.4, yoyo: true, duration: 150, ease: "Back.out" });
-      if (shots <= this.lastShots) this.sfx.earn();
+    }
+    if (mushrooms > this.lastMushrooms) {
+      this.tweens.killTweensOf(this.mushroomText);
+      this.mushroomText.setScale(1);
+      this.tweens.add({ targets: this.mushroomText, scale: 1.4, yoyo: true, duration: 150, ease: "Back.out" });
     }
     this.lastShots = shots;
     this.lastRays = rays;
+    this.lastMushrooms = mushrooms;
   }
 
   private formatLeaderboard(w: ClientSnapshot): string {
@@ -809,25 +983,33 @@ export class GameScene extends Phaser.Scene {
     this.timerFill.setPosition(w / 2 - 130, 78);
     this.pauseButton.setPosition(w - 44, 44);
 
-    // Power buttons in the bottom corner, within thumb reach.
+    // Power buttons stay in the right-thumb zone. Portrait phones use a compact
+    // two-row cluster so turbo does not steal the lower-left steering area.
     const fbW = this.fireButton.displayWidth;
     const fbH = this.fireButton.displayHeight;
     const rbW = this.rayButton.displayWidth;
     const rbH = this.rayButton.displayHeight;
+    const mbW = this.mushroomButton.displayWidth;
+    const mbH = this.mushroomButton.displayHeight;
     const gap = this.isPhone ? 18 : 16;
+    const clusterPowers = this.isPhone && h > w;
     const fx = w - fbW / 2 - (this.isPhone ? 22 : 28);
     const fy = h - fbH / 2 - (this.isPhone ? 30 : 28);
     const rx = fx - fbW / 2 - gap - rbW / 2;
     const ry = fy;
+    const mx = clusterPowers ? (fx + rx) / 2 : rx - rbW / 2 - gap - mbW / 2;
+    const my = clusterPowers ? fy - fbH / 2 - gap - mbH / 2 : fy;
     this.fireButton.setPosition(fx, fy);
     this.ammoText.setPosition(fx, fy - fbH / 2 - 6);
     this.rayButton.setPosition(rx, ry);
     this.rayText.setPosition(rx, ry - rbH / 2 - 6);
+    this.mushroomButton.setPosition(mx, my);
+    this.mushroomText.setPosition(mx, my - mbH / 2 - 6);
     // Keep a press on the power buttons (with a little margin) from also steering.
-    const left = Math.min(fx - fbW / 2, rx - rbW / 2) - 10;
-    const top = Math.min(fy - fbH / 2, ry - rbH / 2) - 10;
-    const right = Math.max(fx + fbW / 2, rx + rbW / 2) + 10;
-    const bottom = Math.max(fy + fbH / 2, ry + rbH / 2) + 10;
+    const left = Math.min(fx - fbW / 2, rx - rbW / 2, mx - mbW / 2) - 10;
+    const top = Math.min(fy - fbH / 2, ry - rbH / 2, my - mbH / 2) - 10;
+    const right = Math.max(fx + fbW / 2, rx + rbW / 2, mx + mbW / 2) + 10;
+    const bottom = Math.max(fy + fbH / 2, ry + rbH / 2, my + mbH / 2) + 10;
     this.inputSystem?.setExclusionRect(left, top, right - left, bottom - top);
 
     this.panelBackdrop.setSize(w, h);
