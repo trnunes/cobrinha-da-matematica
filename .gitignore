@@ -9,3 +9,7 @@ dist/
 .claude/
 .codex-run/
 .partykit/
+.playwright-mcp/
+
+# Generated screenshots / visual QA artifacts
+*.png

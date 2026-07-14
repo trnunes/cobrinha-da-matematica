@@ -10,10 +10,13 @@
     "dev:party": "partykit dev --port 1999 --no-hotkeys",
     "deploy:party": "partykit deploy",
     "deploy:all": "npm run build && partykit deploy",
+    "deploy:prod": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/deploy-prod.ps1",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "verify": "npm test && npm run build",
+    "verify:deployed": "node scripts/check-deployed-ws.mjs"
   },
   "dependencies": {
     "partysocket": "^1.0.2",
