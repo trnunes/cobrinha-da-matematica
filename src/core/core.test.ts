@@ -17,7 +17,7 @@ import {
   stepArena,
 } from "./Simulation";
 import type { SteerInputs } from "./commands";
-import type { ArenaState, LevelId, SimConfig } from "./WorldState";
+import type { ArenaState, LevelId, SimConfig, SnakeState } from "./WorldState";
 import { generateEnglishAnswers, generateEnglishChallenge } from "./rules/EnglishChallenge";
 import { generateAnswerValues, generateChallenge } from "./rules/MathChallenge";
 import { VOWELS, generateLetterAnswers, generateLetterChallenge } from "./rules/LetterChallenge";
@@ -109,6 +109,18 @@ function runUntil(arena: ArenaState, pred: (a: ArenaState) => boolean, max = 300
     if (pred(arena)) return true;
   }
   return false;
+}
+
+function minSnakeDistance2(a: SnakeState, b: SnakeState): number {
+  let min = Infinity;
+  for (const pa of a.segments) {
+    for (const pb of b.segments) {
+      const dx = pa.x - pb.x;
+      const dy = pa.y - pb.y;
+      min = Math.min(min, dx * dx + dy * dy);
+    }
+  }
+  return min;
 }
 
 describe("determinism (A2)", () => {
@@ -614,6 +626,71 @@ describe("snake-vs-snake collisions", () => {
 
     expect(existing.alive).toBe(true);
     expect(fresh.alive).toBe(true);
+  });
+
+  it("human spawn chooses a safe gap away from existing snakes when there is room", () => {
+    const cfg = makeConfig({
+      worldWidth: 2200,
+      worldHeight: 2200,
+      spawnGraceSeconds: 3,
+      foodTarget: 0,
+      botTarget: 0,
+    });
+    const arena = createArena(cfg, "comecando", 18);
+    const rng = new Rng(arena.rngState);
+    const existing = createSnake(arena, { id: "existing", name: "E", isBot: false }, rng);
+    arena.snakes.push(existing);
+
+    existing.spawnGrace = 0;
+    existing.headX = 1100;
+    existing.headY = 1100;
+    existing.heading = 0;
+    existing.targetHeading = 0;
+    existing.segmentCount = 90;
+    seedTrail(existing, cfg);
+    recomputeSegments(existing, cfg);
+
+    const fresh = addHuman(arena, "fresh", "F");
+    const distance = Math.sqrt(minSnakeDistance2(fresh, existing));
+
+    expect(distance).toBeGreaterThanOrEqual(360);
+  });
+
+  it("spawn grace stays active while a fresh snake is near but not overlapping", () => {
+    const cfg = makeConfig({ spawnGraceSeconds: 3, foodTarget: 0, botTarget: 0 });
+    const arena = createArena(cfg, "comecando", 8);
+    const rng = new Rng(arena.rngState);
+    const existing = createSnake(arena, { id: "existing", name: "E", isBot: false }, rng);
+    const fresh = createSnake(arena, { id: "fresh", name: "F", isBot: false }, rng);
+    arena.snakes.push(existing, fresh);
+
+    existing.speed = 0;
+    existing.spawnGrace = 0;
+    existing.headX = 1000;
+    existing.headY = 1000;
+    existing.heading = 0;
+    existing.targetHeading = 0;
+    seedTrail(existing, cfg);
+    recomputeSegments(existing, cfg);
+
+    fresh.speed = 0;
+    fresh.spawnGrace = 3;
+    fresh.headX = 1180;
+    fresh.headY = 1000;
+    fresh.heading = 0;
+    fresh.targetHeading = 0;
+    seedTrail(fresh, cfg);
+    recomputeSegments(fresh, cfg);
+
+    run(arena, Math.ceil(3 / DT) + 2);
+    expect(fresh.spawnGrace).toBeGreaterThan(0);
+
+    fresh.headX = 1400;
+    fresh.headY = 1400;
+    seedTrail(fresh, cfg);
+    recomputeSegments(fresh, cfg);
+    run(arena, Math.ceil(0.3 / DT) + 2);
+    expect(fresh.spawnGrace).toBe(0);
   });
 
   it("a dead snake scatters into death-food", () => {

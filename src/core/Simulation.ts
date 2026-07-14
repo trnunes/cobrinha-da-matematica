@@ -41,6 +41,10 @@ import { updateBots } from "./rules/bots";
 const SNAKE_COLORS = 8; // render maps colorIndex → palette; keep in sync loosely
 const DEATH_FOOD_CAP = 800; // drop oldest death-food beyond this to bound memory
 const SPAWN_RECHECK_SECONDS = 0.25;
+const SPAWN_MARGIN = 220;
+const BOT_SPAWN_SAFE_DISTANCE = 360;
+const HUMAN_SPAWN_SAFE_DISTANCE = 520;
+const SPAWN_RELEASE_CLEARANCE = 220;
 const BOT_NAMES = [
   "Zé", "Boptota", "Nina", "Pingo", "Lola", "Bolt", "Maya", "Tito",
   "Fiona", "Cacau", "Pixel", "Juju", "Rex", "Mel", "Dado", "Kiko",
@@ -126,8 +130,7 @@ function currentSpawnClearanceDist2(arena: ArenaState, snake: SnakeState): numbe
 }
 
 function hasSpawnClearance(arena: ArenaState, snake: SnakeState): boolean {
-  const clear = snake.snakeRadius * 2 + 4;
-  return currentSpawnClearanceDist2(arena, snake) > clear * clear;
+  return currentSpawnClearanceDist2(arena, snake) > SPAWN_RELEASE_CLEARANCE * SPAWN_RELEASE_CLEARANCE;
 }
 
 function updateSpawnGrace(arena: ArenaState, snake: SnakeState, dt: number): void {
@@ -139,20 +142,25 @@ function updateSpawnGrace(arena: ArenaState, snake: SnakeState, dt: number): voi
 }
 
 /** Pick a spawn point anywhere in the world with a clear-ish neighbourhood (bots). */
-function randomSpawn(arena: ArenaState, rng: Rng): Spawn {
+function randomSpawn(
+  arena: ArenaState,
+  rng: Rng,
+  safeDistance = BOT_SPAWN_SAFE_DISTANCE,
+  attempts = 64,
+): Spawn {
   const cfg = arena.config;
-  const margin = 220;
   let best: { x: number; y: number; heading: number; d2: number } | null = null;
-  for (let attempt = 0; attempt < 24; attempt++) {
+  const targetD2 = safeDistance * safeDistance;
+  for (let attempt = 0; attempt < attempts; attempt++) {
     const candidate = {
-      x: rng.float(margin, cfg.worldWidth - margin),
-      y: rng.float(margin, cfg.worldHeight - margin),
+      x: rng.float(SPAWN_MARGIN, cfg.worldWidth - SPAWN_MARGIN),
+      y: rng.float(SPAWN_MARGIN, cfg.worldHeight - SPAWN_MARGIN),
       heading: rng.float(-Math.PI, Math.PI),
       d2: 0,
     };
     candidate.d2 = spawnClearanceDist2(arena, candidate.x, candidate.y, candidate.heading);
     if (!best || candidate.d2 > best.d2) best = candidate;
-    if (candidate.d2 >= 360 * 360) break;
+    if (candidate.d2 >= targetD2) break;
   }
   if (!best) {
     best = { x: cfg.worldWidth / 2, y: cfg.worldHeight / 2, heading: rng.float(-Math.PI, Math.PI), d2: Infinity };
@@ -161,36 +169,44 @@ function randomSpawn(arena: ArenaState, rng: Rng): Spawn {
 }
 
 /**
- * Humans spawn *near each other* so friends land in the same neighbourhood and
- * can see one another immediately (the world is far larger than the view). The
- * first human spawns near the world centre; later humans spawn in a ring around
- * an existing human — close enough to share an AOI, far enough to avoid an
- * instant collision.
+ * Humans prefer to spawn close enough to share the same AOI, but only if the
+ * whole initial body has a safe corridor. If that neighbourhood is crowded, fall
+ * back to the clearest global spot so existing players are not surprised by a
+ * new body appearing in their path.
  */
 function humanSpawn(arena: ArenaState, rng: Rng): Spawn {
   const cfg = arena.config;
-  const margin = 220;
   const humans = arena.snakes.filter((s) => s.alive && !s.isBot);
   const anchor = humans.length > 0 ? humans[Math.floor(rng.next() * humans.length)] : null;
   const cx = anchor ? anchor.headX : cfg.worldWidth / 2;
   const cy = anchor ? anchor.headY : cfg.worldHeight / 2;
-  const minR = anchor ? 200 : 0;
-  const maxR = anchor ? 360 : 420;
+  const minR = anchor ? HUMAN_SPAWN_SAFE_DISTANCE : 0;
+  const maxR = anchor ? 840 : 520;
 
   let best: { x: number; y: number; heading: number; d2: number } | null = null;
-  for (let attempt = 0; attempt < 24; attempt++) {
+  const targetD2 = HUMAN_SPAWN_SAFE_DISTANCE * HUMAN_SPAWN_SAFE_DISTANCE;
+  for (let attempt = 0; attempt < 64; attempt++) {
     const ang = rng.float(-Math.PI, Math.PI);
     const r = rng.float(minR, maxR);
     const candidate = {
-      x: Math.max(margin, Math.min(cfg.worldWidth - margin, cx + Math.cos(ang) * r)),
-      y: Math.max(margin, Math.min(cfg.worldHeight - margin, cy + Math.sin(ang) * r)),
+      x: Math.max(SPAWN_MARGIN, Math.min(cfg.worldWidth - SPAWN_MARGIN, cx + Math.cos(ang) * r)),
+      y: Math.max(SPAWN_MARGIN, Math.min(cfg.worldHeight - SPAWN_MARGIN, cy + Math.sin(ang) * r)),
       heading: rng.float(-Math.PI, Math.PI),
       d2: 0,
     };
     candidate.d2 = spawnClearanceDist2(arena, candidate.x, candidate.y, candidate.heading);
     if (!best || candidate.d2 > best.d2) best = candidate;
-    if (candidate.d2 >= 240 * 240) break;
+    if (candidate.d2 >= targetD2) break;
   }
+
+  if (!best || best.d2 < targetD2) {
+    const global = randomSpawn(arena, rng, HUMAN_SPAWN_SAFE_DISTANCE, 128);
+    const globalD2 = spawnClearanceDist2(arena, global.x, global.y, global.heading);
+    if (!best || globalD2 > best.d2) {
+      best = { ...global, d2: globalD2 };
+    }
+  }
+
   if (!best) {
     best = { x: cx, y: cy, heading: rng.float(-Math.PI, Math.PI), d2: Infinity };
   }
