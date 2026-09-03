@@ -37,6 +37,7 @@ import { createButton, type Button } from "../ui/ButtonFactory";
 import { detectLayout } from "../systems/ResponsiveLayoutSystem";
 import { gameplayCameraZoom } from "../systems/GameplayCamera";
 import { InputSystem } from "../systems/InputSystem";
+import { BackgroundMusic } from "../systems/BackgroundMusic";
 import { Sfx } from "../systems/Sfx";
 import { Speech } from "../systems/Speech";
 import { LocalProgress } from "../systems/LocalProgress";
@@ -82,6 +83,7 @@ export class GameScene extends Phaser.Scene {
   private transport!: Transport;
   private inputSystem!: InputSystem;
   private sfx = new Sfx();
+  private music = new BackgroundMusic();
   private speech = new Speech();
   private selfId = "";
 
@@ -127,6 +129,7 @@ export class GameScene extends Phaser.Scene {
   private panelBackdrop!: Phaser.GameObjects.Rectangle;
   private panelTitle!: Phaser.GameObjects.Text;
   private btnResume!: Button;
+  private btnMusic!: Button;
   private btnEnd!: Button;
   private btnHome!: Button;
 
@@ -212,6 +215,7 @@ export class GameScene extends Phaser.Scene {
     this.buildFireControl();
     this.buildPausePanel();
     this.inputSystem = new InputSystem(this);
+    this.music.start();
 
     this.input.keyboard?.on("keydown-P", () => this.toggleUserPause());
     this.input.keyboard?.on("keydown-ESC", () => this.toggleUserPause());
@@ -530,6 +534,7 @@ export class GameScene extends Phaser.Scene {
     if (this.finished || !snap.me) return;
     this.finished = true;
     this.transport.setPaused(true);
+    this.music.setPaused(true);
 
     const me = snap.me;
     const stars = computeStars(me.correct, me.attempts);
@@ -992,6 +997,15 @@ export class GameScene extends Phaser.Scene {
       x: 0, y: 0, width: 320, height: 70, label: "Continuar", fontSize: 32,
       onClick: () => this.resumeFromPanel(),
     });
+    this.btnMusic = createButton(this, {
+      x: 0, y: 0, width: 320, height: 58, label: this.music.label(), fontSize: 24,
+      fill: PALETTE.textSoft,
+      onClick: () => {
+        this.music.toggle();
+        this.btnMusic.setLabel(this.music.label());
+        this.music.setPaused(this.isPaused() || this.finished);
+      },
+    });
     this.btnEnd = createButton(this, {
       x: 0, y: 0, width: 320, height: 64, label: "Terminar e ver resultado", fontSize: 24,
       fill: PALETTE.warn, onClick: () => this.endRun(),
@@ -1000,13 +1014,14 @@ export class GameScene extends Phaser.Scene {
       x: 0, y: 0, width: 320, height: 60, label: "Voltar ao início", fontSize: 26,
       fill: PALETTE.textSoft, onClick: () => this.scene.start(SCENE_KEYS.Start),
     });
-    for (const b of [this.btnResume, this.btnEnd, this.btnHome]) {
+    for (const b of [this.btnResume, this.btnMusic, this.btnEnd, this.btnHome]) {
       b.container.setScrollFactor(0).setDepth(DEPTH.pausePanel + 1).setVisible(false);
     }
     this.hudRoot.add([
       this.panelBackdrop,
       this.panelTitle,
       this.btnResume.container,
+      this.btnMusic.container,
       this.btnEnd.container,
       this.btnHome.container,
     ]);
@@ -1062,16 +1077,18 @@ export class GameScene extends Phaser.Scene {
     this.inputSystem?.setExclusionRect(left, top, right - left, bottom - top);
 
     this.panelBackdrop.setSize(w, h);
-    this.panelTitle.setPosition(w / 2, h / 2 - 120);
-    this.btnResume.container.setPosition(w / 2, h / 2 - 24);
-    this.btnEnd.container.setPosition(w / 2, h / 2 + 60);
-    this.btnHome.container.setPosition(w / 2, h / 2 + 140);
+    this.panelTitle.setPosition(w / 2, h / 2 - 170);
+    this.btnResume.container.setPosition(w / 2, h / 2 - 88);
+    this.btnMusic.container.setPosition(w / 2, h / 2 - 8);
+    this.btnEnd.container.setPosition(w / 2, h / 2 + 70);
+    this.btnHome.container.setPosition(w / 2, h / 2 + 150);
   }
 
   private setPausePanelVisible(visible: boolean): void {
     this.panelBackdrop.setVisible(visible);
     this.panelTitle.setVisible(visible);
     this.btnResume.container.setVisible(visible);
+    this.btnMusic.container.setVisible(visible);
     this.btnEnd.container.setVisible(visible);
     this.btnHome.container.setVisible(visible);
   }
@@ -1105,6 +1122,7 @@ export class GameScene extends Phaser.Scene {
 
   private applyPause(): void {
     this.transport.setPaused(this.isPaused() || this.finished);
+    this.music.setPaused(this.isPaused() || this.finished);
     this.setPausePanelVisible(this.isPaused() && !this.finished);
   }
 
@@ -1122,6 +1140,7 @@ export class GameScene extends Phaser.Scene {
     this.floating?.destroy();
     this.particles?.destroy();
     this.sfx.close();
+    this.music.close();
     this.speech.stop();
   }
 }

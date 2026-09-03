@@ -113,6 +113,14 @@ English:
   to tap in both phone portrait and landscape.
 - Confirm tablet and desktop gameplay retain their original camera scale.
 
+## Background Music
+
+- Start a game after a tap and confirm the quiet `Voltinhas no Jardim` loop plays.
+- Confirm sound effects and spoken challenges remain clearly audible over it.
+- Pause the game and confirm the music fades out; resume and confirm it returns.
+- Toggle `Música: ligada/desligada` in the pause panel, reload, and confirm the
+  preference persists.
+
 ## Button Interaction
 
 - Hover/click should not resize the button.
