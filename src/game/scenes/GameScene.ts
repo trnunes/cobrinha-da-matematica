@@ -35,6 +35,7 @@ import {
 import { addText } from "../ui/TextStyles";
 import { createButton, type Button } from "../ui/ButtonFactory";
 import { detectLayout } from "../systems/ResponsiveLayoutSystem";
+import { gameplayCameraZoom } from "../systems/GameplayCamera";
 import { InputSystem } from "../systems/InputSystem";
 import { Sfx } from "../systems/Sfx";
 import { Speech } from "../systems/Speech";
@@ -93,6 +94,7 @@ export class GameScene extends Phaser.Scene {
   private particles!: ParticleBurst;
   private touchRing!: Phaser.GameObjects.Image;
   private statusText!: Phaser.GameObjects.Text;
+  private hudRoot!: Phaser.GameObjects.Container;
   private ready = false;
 
   private hudBand!: Phaser.GameObjects.Rectangle;
@@ -183,7 +185,16 @@ export class GameScene extends Phaser.Scene {
     const layout = detectLayout();
     this.isPhone = layout.device === "phone";
 
-    this.cameras.main.setBackgroundColor(css(PALETTE.bgTop));
+    this.cameras.main
+      .setBackgroundColor(css(PALETTE.bgTop))
+      .setZoom(gameplayCameraZoom(layout.device));
+
+    // Counter-scale fixed UI so the phone camera can show more of the world
+    // without shrinking or moving the HUD and its touch targets.
+    this.hudRoot = this.add
+      .container(0, 0)
+      .setScrollFactor(0)
+      .setDepth(DEPTH.hud);
 
     this.statusText = addText(
       this,
@@ -195,6 +206,7 @@ export class GameScene extends Phaser.Scene {
     )
       .setScrollFactor(0)
       .setDepth(DEPTH.overlay);
+    this.hudRoot.add(this.statusText);
 
     this.buildHud();
     this.buildFireControl();
@@ -265,6 +277,7 @@ export class GameScene extends Phaser.Scene {
       .setDepth(DEPTH.touchRing)
       .setScrollFactor(0)
       .setVisible(false);
+    this.hudRoot.add(this.touchRing);
 
     this.statusText.setVisible(false);
     this.ready = true;
@@ -617,6 +630,18 @@ export class GameScene extends Phaser.Scene {
       .setDepth(DEPTH.pauseButton)
       .setInteractive({ useHandCursor: true });
     this.pauseButton.on("pointerup", () => this.toggleUserPause());
+    this.hudRoot.add([
+      this.hudBand,
+      this.lengthText,
+      this.scoreText,
+      this.streakText,
+      this.leaderboardText,
+      this.questionText,
+      this.challengeEmoji,
+      this.timerTrack,
+      this.timerFill,
+      this.pauseButton,
+    ]);
   }
 
   private shouldEnableDeathDebug(): boolean {
@@ -720,6 +745,14 @@ export class GameScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setScrollFactor(0)
       .setDepth(DEPTH.pauseButton);
+    this.hudRoot.add([
+      this.fireButton,
+      this.rayButton,
+      this.mushroomButton,
+      this.ammoText,
+      this.rayText,
+      this.mushroomText,
+    ]);
   }
 
   /** Spend a shot if we have one; otherwise nudge the ammo label to teach the rule. */
@@ -970,11 +1003,23 @@ export class GameScene extends Phaser.Scene {
     for (const b of [this.btnResume, this.btnEnd, this.btnHome]) {
       b.container.setScrollFactor(0).setDepth(DEPTH.pausePanel + 1).setVisible(false);
     }
+    this.hudRoot.add([
+      this.panelBackdrop,
+      this.panelTitle,
+      this.btnResume.container,
+      this.btnEnd.container,
+      this.btnHome.container,
+    ]);
   }
 
   private relayout(): void {
     const w = this.scale.width;
     const h = this.scale.height;
+    const zoom = this.cameras.main.zoom;
+    const inverseZoom = 1 / zoom;
+    this.hudRoot
+      .setPosition((w / 2) * (1 - inverseZoom), (h / 2) * (1 - inverseZoom))
+      .setScale(inverseZoom);
 
     this.hudBand.setSize(w, HUD_HEIGHT);
     this.statusText.setPosition(w / 2, h / 2);

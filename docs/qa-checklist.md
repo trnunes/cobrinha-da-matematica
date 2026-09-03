@@ -105,6 +105,14 @@ English:
 - In two online clients, confirm each player sees the other player's chosen skin.
 - Die and respawn, then confirm the chosen skin is preserved.
 
+## Gameplay Camera
+
+- On a phone-size viewport, confirm more nearby food, answer orbs, and arena are
+  visible around the snake than on desktop at the same world position.
+- Confirm answer orbs, pause, and power controls remain readable and comfortable
+  to tap in both phone portrait and landscape.
+- Confirm tablet and desktop gameplay retain their original camera scale.
+
 ## Button Interaction
 
 - Hover/click should not resize the button.
