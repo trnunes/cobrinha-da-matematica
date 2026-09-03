@@ -327,66 +327,78 @@ function drawOrangeSnakeBody(ctx: Ctx, w: number, h: number): void {
 function drawGreenSnakeHead(ctx: Ctx, _w: number, _h: number): void {
   const green = 0x65a30d;
   const edge = 0x365314;
-  ctx.fillStyle = hex(green);
-  ctx.strokeStyle = hex(edge);
-  ctx.lineWidth = 3.5;
+  const fill = ctx.createRadialGradient(20, 18, 3, 32, 32, 34);
+  fill.addColorStop(0, hex(0x84cc16));
+  fill.addColorStop(0.55, hex(green));
+  fill.addColorStop(1, hex(0x5b8f12));
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = rgba(edge, 0.72);
+  ctx.lineWidth = 2.2;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
   ctx.beginPath();
-  ctx.ellipse(31, 32, 28, 23, 0, 0, Math.PI * 2);
+  ctx.ellipse(31, 32, 29, 22.5, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = rgba(0xa3e635, 0.65);
+  // A broad, low-contrast sheen makes the head read as soft instead of faceted.
+  ctx.fillStyle = rgba(0xd9f99d, 0.24);
   ctx.beginPath();
-  ctx.ellipse(23, 24, 14, 7, -0.35, 0, Math.PI * 2);
+  ctx.ellipse(22, 23, 15, 7, -0.28, 0, Math.PI * 2);
   ctx.fill();
 
+  // Rounded eye with a small glint for a gentler expression.
   ctx.fillStyle = hex(PALETTE.eye);
+  ctx.strokeStyle = rgba(edge, 0.5);
+  ctx.lineWidth = 1.25;
   ctx.beginPath();
-  ctx.arc(45, 23, 6, 0, Math.PI * 2);
+  ctx.ellipse(45, 23.5, 5.5, 5, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = hex(PALETTE.pupil);
+  ctx.stroke();
+  ctx.fillStyle = hex(0x475569);
   ctx.beginPath();
-  ctx.arc(48, 23, 3, 0, Math.PI * 2);
+  ctx.arc(47, 24, 1.9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = rgba(PALETTE.white, 0.9);
+  ctx.beginPath();
+  ctx.arc(47.7, 23.2, 0.75, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = hex(edge);
-  ctx.lineWidth = 2.5;
+  // Small curved smile; avoid the sharp mouth shape of the first version.
+  ctx.strokeStyle = rgba(edge, 0.5);
+  ctx.lineWidth = 1.4;
   ctx.beginPath();
-  ctx.arc(45, 34, 9, -0.55, 0.45);
+  ctx.moveTo(41, 34);
+  ctx.quadraticCurveTo(47, 39, 53, 34.5);
   ctx.stroke();
 
-  // Small pink tongue / face patch, the strongest accent in the drawing.
-  ctx.fillStyle = hex(0xf472b6);
-  ctx.strokeStyle = hex(0x9d174d);
-  ctx.lineWidth = 2;
+  // Preserve the drawing's pink accent as a soft, rounded little tongue.
+  ctx.fillStyle = rgba(0xf9a8d4, 0.9);
+  ctx.strokeStyle = rgba(0xbe185d, 0.25);
+  ctx.lineWidth = 0.8;
   ctx.beginPath();
-  ctx.moveTo(54, 36);
-  ctx.lineTo(63, 40);
-  ctx.lineTo(55, 44);
+  ctx.moveTo(52, 35.5);
+  ctx.bezierCurveTo(57, 34.5, 61, 36, 61, 39);
+  ctx.bezierCurveTo(59, 42, 55, 42, 52, 39);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 }
 
-/** Rounded green body with wax-pencil-style highlights. */
+/** Rounded green body with very soft seams so overlapping pieces read as one. */
 function drawGreenSnakeBody(ctx: Ctx, w: number, h: number): void {
   const cx = w / 2;
   const cy = h / 2;
   ctx.fillStyle = hex(0x65a30d);
-  ctx.strokeStyle = hex(0x365314);
-  ctx.lineWidth = 3.5;
   ctx.beginPath();
-  ctx.ellipse(cx, cy, 25, 23, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy, 25.5, 24.5, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.stroke();
 
-  ctx.strokeStyle = rgba(0xd9f99d, 0.58);
-  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = rgba(0xd9f99d, 0.18);
+  ctx.lineWidth = 2;
   ctx.lineCap = "round";
   ctx.beginPath();
-  ctx.arc(cx - 2, cy - 1, 15, 2.45, 4.8);
-  ctx.moveTo(14, 34);
-  ctx.quadraticCurveTo(27, 42, 42, 34);
+  ctx.arc(cx - 2, cy - 1, 16, 3.4, 4.85);
   ctx.stroke();
 }
 

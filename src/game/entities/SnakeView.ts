@@ -36,6 +36,7 @@ interface SnakeRender {
   length: number;
   color: number;
   bodyTexture: string;
+  bodyScale: number;
   tintWithPlayerColor: boolean;
   isSelf: boolean;
   seen: boolean;
@@ -112,6 +113,7 @@ export class SnakesView {
       length: snake.length,
       color,
       bodyTexture: skin.bodyTexture,
+      bodyScale: skin.bodyScale,
       tintWithPlayerColor: skin.tintWithPlayerColor,
       isSelf: false,
       seen: true,
@@ -271,7 +273,7 @@ export class SnakesView {
       const sprite = this.scene.add
         .image(0, 0, r.bodyTexture)
         .setDepth(DEPTH.snakeBody)
-        .setDisplaySize(this.bodySize, this.bodySize);
+        .setDisplaySize(this.bodySize * r.bodyScale, this.bodySize * r.bodyScale);
       if (r.tintWithPlayerColor) sprite.setTint(r.color);
       r.bodies.push(sprite);
     }

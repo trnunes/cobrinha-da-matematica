@@ -9,6 +9,7 @@ export interface SnakeSkinVisual {
   bodyTexture: string;
   faceTexture: string | null;
   tintWithPlayerColor: boolean;
+  bodyScale: number;
 }
 
 /**
@@ -25,6 +26,7 @@ export const SNAKE_SKINS: readonly SnakeSkinVisual[] = [
     bodyTexture: TEXTURE.snakeBodyBase,
     faceTexture: TEXTURE.snakeEyes,
     tintWithPlayerColor: true,
+    bodyScale: 1,
   },
   {
     id: "orange",
@@ -34,6 +36,7 @@ export const SNAKE_SKINS: readonly SnakeSkinVisual[] = [
     bodyTexture: TEXTURE.orangeSnakeBody,
     faceTexture: null,
     tintWithPlayerColor: false,
+    bodyScale: 1,
   },
   {
     id: "green",
@@ -43,6 +46,7 @@ export const SNAKE_SKINS: readonly SnakeSkinVisual[] = [
     bodyTexture: TEXTURE.greenSnakeBody,
     faceTexture: null,
     tintWithPlayerColor: false,
+    bodyScale: 1.12,
   },
 ] as const;
 
