@@ -15,6 +15,7 @@ import type {
   DeathReason,
   LevelId,
   SimConfig,
+  SnakeSkinId,
 } from "../../core/WorldState";
 import { accuracyOf, computeStars } from "../../core/rules/scoring";
 import { LocalTransport } from "../../net/LocalTransport";
@@ -75,6 +76,7 @@ export class GameScene extends Phaser.Scene {
   private online = false;
   private playerName = "Você";
   private challengeKind: ChallengeKind = "math";
+  private skinId: SnakeSkinId = "classic";
 
   private transport!: Transport;
   private inputSystem!: InputSystem;
@@ -156,6 +158,7 @@ export class GameScene extends Phaser.Scene {
     this.level = data?.level ?? "comecando";
     this.collision = data?.collision ?? DEFAULT_COLLISION;
     this.challengeKind = data?.challengeKind ?? "math";
+    this.skinId = data?.skinId ?? "classic";
     // Letters can now join the shared online arena too — each player gets their
     // own age-appropriate challenge.
     this.online = data?.online ?? false;
@@ -222,11 +225,11 @@ export class GameScene extends Phaser.Scene {
       // the arena server on :1999, so only port 5173 must be open on the LAN.
       // Override with VITE_PARTYKIT_HOST for a deployed server.
       const host = import.meta.env.VITE_PARTYKIT_HOST || location.host;
-      return new SocketTransport(host, this.level, this.challengeKind);
+      return new SocketTransport(host, this.level, this.challengeKind, this.skinId);
     }
     const config = makeSimConfig(this.collision, bubbleRadius, this.challengeKind);
     const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) | 0;
-    return new LocalTransport(config, this.level, seed);
+    return new LocalTransport(config, this.level, seed, this.skinId);
   }
 
   /** Build the world + entity layers once the session config is known. */
@@ -531,6 +534,7 @@ export class GameScene extends Phaser.Scene {
       collision: this.collision,
       online: this.online,
       name: this.playerName,
+      skinId: this.skinId,
       challengeKind: this.challengeKind,
       score: me.score,
       length: me.length,

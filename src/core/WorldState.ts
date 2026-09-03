@@ -16,6 +16,8 @@ export type LevelId = "comecando" | "praticando" | "desafio";
 export type Operator = "+" | "-" | "×";
 /** What kind of question the periodic challenge poses. */
 export type ChallengeKind = "math" | "letters" | "english";
+/** Visual appearance only; it never changes simulation or collision behavior. */
+export type SnakeSkinId = "classic" | "orange" | "green";
 export type WallMode = "soft" | "deadly";
 export type DeathReason = "wall" | "self" | "snake" | "quit" | "shot";
 export type ChallengePhase = "idle" | "active";
@@ -210,6 +212,7 @@ export interface SnakeState {
   name: string;
   isBot: boolean;
   colorIndex: number;
+  skinId: SnakeSkinId;
 
   // Kinematics — authoritative.
   headX: number;

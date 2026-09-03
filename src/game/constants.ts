@@ -53,6 +53,10 @@ export const TEXTURE = {
   snakeHeadBase: "snake-head-base", // neutral white head, tinted per snake
   snakeBodyBase: "snake-body-base", // neutral white body, tinted per snake
   snakeEyes: "snake-eyes", // untinted eyes/smile overlay drawn on the head
+  orangeSnakeHead: "snake-head-orange-drawing",
+  orangeSnakeBody: "snake-body-orange-drawing",
+  greenSnakeHead: "snake-head-green-drawing",
+  greenSnakeBody: "snake-body-green-drawing",
   bubble: ["bubble-0", "bubble-1", "bubble-2", "bubble-3"] as const,
   particle: "particle",
   star: "star",

@@ -22,6 +22,7 @@ import type {
   Projectile,
   RewardItem,
   SimConfig,
+  SnakeSkinId,
   SnakeState,
 } from "./WorldState";
 import { advanceSnake, pushTrail, recomputeSegments, seedTrail } from "./rules/movement";
@@ -221,12 +222,14 @@ export function createSnake(
     isBot: boolean;
     level?: LevelId;
     challengeKind?: ChallengeKind;
+    skinId?: SnakeSkinId;
   },
   rng: Rng,
 ): SnakeState {
   const cfg = arena.config;
   const level = opts.level ?? arena.level;
   const challengeKind = opts.challengeKind ?? cfg.challengeKind;
+  const skinId = opts.skinId ?? "classic";
   const speeds = cfg.speeds[level];
   const spawn = opts.isBot ? randomSpawn(arena, rng) : humanSpawn(arena, rng);
 
@@ -234,7 +237,8 @@ export function createSnake(
     id: opts.id,
     name: opts.name,
     isBot: opts.isBot,
-    colorIndex: hashId(opts.id) % SNAKE_COLORS,
+    colorIndex: skinId === "orange" ? 4 : skinId === "green" ? 0 : hashId(opts.id) % SNAKE_COLORS,
+    skinId,
     headX: spawn.x,
     headY: spawn.y,
     heading: spawn.heading,
@@ -287,9 +291,10 @@ export function addHuman(
   name: string,
   level: LevelId = arena.level,
   challengeKind: ChallengeKind = arena.config.challengeKind,
+  skinId: SnakeSkinId = "classic",
 ): SnakeState {
   const rng = new Rng(arena.rngState);
-  const snake = createSnake(arena, { id, name, isBot: false, level, challengeKind }, rng);
+  const snake = createSnake(arena, { id, name, isBot: false, level, challengeKind, skinId }, rng);
   arena.snakes.push(snake);
   manageBots(arena, rng);
   arena.rngState = rng.state;
@@ -828,8 +833,14 @@ export class Arena {
     this.state = createArena(config, level, seed);
   }
 
-  addHuman(id: string, name: string, level?: LevelId, challengeKind?: ChallengeKind): SnakeState {
-    return addHuman(this.state, id, name, level, challengeKind);
+  addHuman(
+    id: string,
+    name: string,
+    level?: LevelId,
+    challengeKind?: ChallengeKind,
+    skinId?: SnakeSkinId,
+  ): SnakeState {
+    return addHuman(this.state, id, name, level, challengeKind, skinId);
   }
 
   removeSnake(id: string): void {

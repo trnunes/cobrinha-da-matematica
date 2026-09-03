@@ -2,7 +2,7 @@
  * StartScene — short onboarding wizard: age, subject, play.
  */
 import Phaser from "phaser";
-import type { ChallengeKind, CollisionConfig, LevelId } from "../../core/WorldState";
+import type { ChallengeKind, CollisionConfig, LevelId, SnakeSkinId } from "../../core/WorldState";
 import {
   DEFAULT_COLLISION,
   LEVELS,
@@ -15,11 +15,21 @@ import { addText } from "../ui/TextStyles";
 import { createButton, type Button } from "../ui/ButtonFactory";
 import { CX, installDesignFit, rowX } from "../ui/Layout";
 import { LocalProgress } from "../systems/LocalProgress";
+import {
+  ONBOARDING_COMPLETE_KEY,
+  PLAY_MODE_KEY,
+  onboardingEntryStep,
+  parsePlayPreference,
+  preferredPlayMode,
+  type PlayPreference,
+} from "../systems/OnboardingProfile";
 import { SCENE_KEYS, type GameStartData } from "../types";
+import { SNAKE_SKINS, isSnakeSkinId } from "../skins";
 
 const NAME_KEY = "cobrinha-player-name";
 const AGE_KEY = "cobrinha-player-age";
 const MODE_KEY = "cobrinha-player-mode";
+const SKIN_KEY = "cobrinha-player-skin";
 const DEFAULT_AGE = 7;
 
 type WizardStep = "age" | "subject" | "ready";
@@ -54,20 +64,35 @@ export class StartScene extends Phaser.Scene {
   private step: WizardStep = "age";
   private age = DEFAULT_AGE;
   private mode: LearningMode = "math";
-  private playerName = "Voce";
+  private playerName = "Você";
+  private skinId: SnakeSkinId = "classic";
+  private returningPlayer = false;
+  private lastPlayMode: PlayPreference | null = null;
 
   private wizardObjects: Phaser.GameObjects.GameObject[] = [];
   private wizardButtons: Button[] = [];
+  private ageButtons: Array<{ age: number; button: Button }> = [];
+  private subjectButtons: Array<{ mode: LearningMode; button: Button }> = [];
+  private skinButtons: Array<{ skinId: SnakeSkinId; button: Button }> = [];
+  private ageDifficultyText: Phaser.GameObjects.Text | null = null;
+  private subjectDifficultyText: Phaser.GameObjects.Text | null = null;
 
   constructor() {
     super(SCENE_KEYS.Start);
   }
 
   create(): void {
+    // Keep the complete wizard visible in portrait. The larger button faces
+    // and forgiving hit areas below preserve comfortable touch targets after
+    // this camera fit is applied.
     installDesignFit(this, { portraitMinVisibleWidth: 700 });
     this.playerName = this.loadName();
     this.age = this.loadAge();
     this.mode = this.loadMode();
+    this.skinId = this.loadSkin();
+    this.returningPlayer = this.loadOnboardingComplete();
+    this.lastPlayMode = this.loadPlayMode();
+    this.step = this.returningPlayer ? "ready" : "age";
 
     this.add.image(CX, LOGICAL_HEIGHT / 2, TEXTURE.bg).setDisplaySize(LOGICAL_WIDTH, LOGICAL_HEIGHT);
     addText(this, CX, 66, "Cobrinha da Matemática", 48, PALETTE.snakeEdge, {
@@ -92,6 +117,11 @@ export class StartScene extends Phaser.Scene {
     for (const obj of this.wizardObjects) obj.destroy();
     this.wizardButtons = [];
     this.wizardObjects = [];
+    this.ageButtons = [];
+    this.subjectButtons = [];
+    this.skinButtons = [];
+    this.ageDifficultyText = null;
+    this.subjectDifficultyText = null;
   }
 
   private track<T extends Phaser.GameObjects.GameObject>(obj: T): T {
@@ -100,7 +130,7 @@ export class StartScene extends Phaser.Scene {
   }
 
   private addButton(opts: Parameters<typeof createButton>[1]): Button {
-    const button = createButton(this, opts);
+    const button = createButton(this, { hitPadding: 10, ...opts });
     this.wizardButtons.push(button);
     return button;
   }
@@ -123,36 +153,46 @@ export class StartScene extends Phaser.Scene {
     this.track(addText(this, CX, 210, "Qual a idade do participante?", 34, PALETTE.textDark));
     this.track(addText(this, CX, 250, "A dificuldade será ajustada automaticamente.", 18, PALETTE.textSoft));
 
-    const startY = 322;
+    const startY = 310;
     for (let row = 0; row < 3; row++) {
       const xs = rowX(CX, 180, 3);
       for (let col = 0; col < 3; col++) {
         const option = AGE_OPTIONS[row * 3 + col];
-        this.addButton({
+        const button = this.addButton({
           x: xs[col],
-          y: startY + row * 74,
+          y: startY + row * 88,
           width: 132,
-          height: 58,
+          height: 64,
           label: option.label,
           fontSize: 28,
           selected: option.age === this.age,
           onClick: () => this.selectAge(option.age),
         });
+        this.ageButtons.push({ age: option.age, button });
       }
     }
 
-    this.track(addText(this, CX, 578, this.difficultyLine(), 20, PALETTE.primaryDark));
+    this.ageDifficultyText = this.track(addText(this, CX, 624, this.difficultyLine(), 18, PALETTE.primaryDark));
+    this.addButton({
+      x: CX,
+      y: 572,
+      width: 300,
+      height: 60,
+      label: "Continuar",
+      fontSize: 25,
+      onClick: () => this.continueFromAge(),
+    });
   }
 
   private renderSubjectStep(): void {
     this.track(addText(this, CX, 208, `${this.ageLabel()} - escolher matéria`, 31, PALETTE.textDark));
-    this.track(addText(this, CX, 248, this.difficultyLine(), 19, PALETTE.primaryDark));
+    this.subjectDifficultyText = this.track(addText(this, CX, 248, this.difficultyLine(), 19, PALETTE.primaryDark));
 
     const portrait = this.scale.height > this.scale.width;
     const xs = portrait ? MODES.map(() => CX) : rowX(CX, 280, MODES.length);
     const ys = portrait ? [320, 404, 488] : MODES.map(() => 352);
     MODES.forEach((mode, i) => {
-      this.addButton({
+      const button = this.addButton({
         x: xs[i],
         y: ys[i],
         width: portrait ? 350 : 242,
@@ -163,95 +203,142 @@ export class StartScene extends Phaser.Scene {
         selected: mode.id === this.mode,
         onClick: () => this.selectMode(mode.id),
       });
+      this.subjectButtons.push({ mode: mode.id, button });
     });
 
+    const actionXs = rowX(CX, 230, 2);
+    const actionY = portrait ? 575 : 510;
     this.addButton({
-      x: CX,
-      y: portrait ? 580 : 494,
-      width: 220,
-      height: 50,
+      x: actionXs[0],
+      y: actionY,
+      width: 210,
+      height: 54,
       label: "Voltar",
-      fontSize: 22,
+      fontSize: 21,
       fill: PALETTE.textSoft,
       onClick: () => {
         this.step = "age";
         this.renderWizard();
       },
     });
+    this.addButton({
+      x: actionXs[1],
+      y: actionY,
+      width: 210,
+      height: 54,
+      label: "Continuar",
+      fontSize: 21,
+      onClick: () => this.continueFromSubject(),
+    });
   }
 
   private renderReadyStep(): void {
-    this.track(addText(this, CX, 200, "Tudo pronto", 38, PALETTE.textDark));
-    this.track(addText(this, CX, 245, `${this.ageLabel()} - ${this.subjectLabel()}`, 25, PALETTE.primaryDark));
-    this.track(addText(this, CX, 282, this.difficultyLine(), 18, PALETTE.textSoft));
-    this.track(addText(this, CX, 322, this.bestLine(), 19, PALETTE.textDark));
+    const heading = this.returningPlayer ? "Sua cobrinha está te esperando!" : "Personalize sua cobrinha";
+    this.track(addText(this, CX, 190, heading, this.returningPlayer ? 31 : 34, PALETTE.textDark));
+    this.track(addText(this, CX, 225, `${this.ageLabel()} - ${this.subjectLabel()}`, 23, PALETTE.primaryDark));
+    this.track(addText(this, CX, 253, this.difficultyLine(), 17, PALETTE.textSoft));
+    this.track(addText(this, CX, 280, this.bestLine(), 17, PALETTE.textDark));
+    this.track(addText(this, CX, 307, "Escolha sua cobrinha", 20, PALETTE.textDark));
+
+    const skinXs = rowX(CX, 210, SNAKE_SKINS.length);
+    SNAKE_SKINS.forEach((skin, index) => {
+      const button = this.addButton({
+        x: skinXs[index],
+        y: 350,
+        width: 200,
+        height: 70,
+        label: skin.label,
+        labelX: 30,
+        fontSize: 18,
+        fill: skin.fill,
+        hitPadding: 4,
+        selected: skin.id === this.skinId,
+        onClick: () => this.selectSkin(skin.id),
+      });
+
+      const previewParts = [
+        this.add.image(-70, 0, skin.bodyTexture).setDisplaySize(28, 28),
+        this.add.image(-53, 0, skin.bodyTexture).setDisplaySize(30, 30),
+        this.add.image(-34, 0, skin.headTexture).setDisplaySize(36, 36),
+      ];
+      if (skin.tintWithPlayerColor) {
+        for (const part of previewParts) part.setTint(PALETTE.snake);
+      }
+      if (skin.faceTexture) {
+        previewParts.push(this.add.image(-34, 0, skin.faceTexture).setDisplaySize(36, 36));
+      }
+      button.container.add(previewParts);
+      this.skinButtons.push({ skinId: skin.id, button });
+    });
 
     this.addButton({
       x: CX,
-      y: 386,
+      y: 430,
       width: 380,
       height: 54,
-      label: `Nome: ${this.playerName}`,
-      fontSize: 23,
+      label: this.nameButtonLabel(),
+      fontSize: 21,
       fill: PALETTE.textSoft,
       onClick: () => this.editName(),
     });
 
     const onlineAvailable = import.meta.env.DEV || !!import.meta.env.VITE_PARTYKIT_HOST;
     if (onlineAvailable) {
+      const primaryMode = preferredPlayMode(this.lastPlayMode, true);
+      const primaryOnline = primaryMode === "online";
       this.addButton({
         x: CX,
-        y: 474,
+        y: 514,
         width: 390,
-        height: 70,
-        label: "Jogar online",
-        fontSize: 33,
-        onClick: () => this.start(true),
+        height: 62,
+        label: this.primaryPlayLabel(primaryMode),
+        fontSize: this.returningPlayer ? 28 : 33,
+        onClick: () => this.start(primaryOnline),
       });
       const xs = rowX(CX, 260, 2);
       this.addButton({
         x: xs[0],
-        y: 570,
+        y: 596,
         width: 230,
         height: 50,
-        label: "Treinar offline",
-        fontSize: 21,
+        label: primaryOnline ? "Treinar offline" : "Jogar online",
+        fontSize: 20,
         fill: PALETTE.warn,
-        onClick: () => this.start(false),
+        onClick: () => this.start(!primaryOnline),
       });
       this.addButton({
         x: xs[1],
-        y: 570,
+        y: 596,
         width: 230,
         height: 50,
-        label: "Alterar",
-        fontSize: 21,
+        label: "Mudar perfil",
+        fontSize: 20,
         fill: PALETTE.textSoft,
         onClick: () => {
-          this.step = "subject";
+          this.step = "age";
           this.renderWizard();
         },
       });
     } else {
       this.addButton({
         x: CX,
-        y: 474,
+        y: 514,
         width: 390,
-        height: 70,
-        label: "Jogar",
-        fontSize: 34,
+        height: 62,
+        label: this.returningPlayer ? "Jogar de novo" : "Jogar",
+        fontSize: this.returningPlayer ? 30 : 34,
         onClick: () => this.start(false),
       });
       this.addButton({
         x: CX,
-        y: 570,
+        y: 596,
         width: 230,
         height: 50,
-        label: "Alterar",
-        fontSize: 21,
+        label: "Mudar perfil",
+        fontSize: 20,
         fill: PALETTE.textSoft,
         onClick: () => {
-          this.step = "subject";
+          this.step = "age";
           this.renderWizard();
         },
       });
@@ -260,22 +347,42 @@ export class StartScene extends Phaser.Scene {
 
   private selectAge(age: number): void {
     this.age = age;
+    for (const option of this.ageButtons) option.button.setSelected(option.age === age);
+    this.ageDifficultyText?.setText(this.difficultyLine());
     try {
       localStorage.setItem(AGE_KEY, String(age));
     } catch {
       // ignore storage failures
     }
-    this.step = "subject";
-    this.renderWizard();
   }
 
   private selectMode(mode: LearningMode): void {
     this.mode = mode;
+    for (const option of this.subjectButtons) option.button.setSelected(option.mode === mode);
+    this.subjectDifficultyText?.setText(this.difficultyLine());
     try {
       localStorage.setItem(MODE_KEY, mode);
     } catch {
       // ignore storage failures
     }
+  }
+
+  private selectSkin(skinId: SnakeSkinId): void {
+    this.skinId = skinId;
+    for (const option of this.skinButtons) option.button.setSelected(option.skinId === skinId);
+    try {
+      localStorage.setItem(SKIN_KEY, skinId);
+    } catch {
+      // ignore storage failures
+    }
+  }
+
+  private continueFromAge(): void {
+    this.step = "subject";
+    this.renderWizard();
+  }
+
+  private continueFromSubject(): void {
     this.step = "ready";
     this.renderWizard();
   }
@@ -317,9 +424,10 @@ export class StartScene extends Phaser.Scene {
 
   private loadName(): string {
     try {
-      return localStorage.getItem(NAME_KEY) || "Voce";
+      const stored = localStorage.getItem(NAME_KEY);
+      return stored && stored !== "Voce" ? stored : "Você";
     } catch {
-      return "Voce";
+      return "Você";
     }
   }
 
@@ -343,10 +451,46 @@ export class StartScene extends Phaser.Scene {
     }
   }
 
+  private loadSkin(): SnakeSkinId {
+    try {
+      const value = localStorage.getItem(SKIN_KEY);
+      return isSnakeSkinId(value) ? value : "classic";
+    } catch {
+      return "classic";
+    }
+  }
+
+  private loadOnboardingComplete(): boolean {
+    try {
+      return onboardingEntryStep(localStorage.getItem(ONBOARDING_COMPLETE_KEY)) === "ready";
+    } catch {
+      return false;
+    }
+  }
+
+  private loadPlayMode(): PlayPreference | null {
+    try {
+      return parsePlayPreference(localStorage.getItem(PLAY_MODE_KEY));
+    } catch {
+      return null;
+    }
+  }
+
+  private nameButtonLabel(): string {
+    return this.playerName === "Você"
+      ? "Escolher nome (opcional)"
+      : `Nome: ${this.playerName}  ✎`;
+  }
+
+  private primaryPlayLabel(mode: PlayPreference): string {
+    if (!this.returningPlayer) return mode === "online" ? "Jogar online" : "Treinar offline";
+    return mode === "online" ? "Jogar online de novo" : "Treinar de novo";
+  }
+
   private editName(): void {
-    const next = window.prompt("Nome na arena:", this.playerName);
+    const next = window.prompt("Nome na arena (opcional):", this.playerName === "Você" ? "" : this.playerName);
     if (next === null) return;
-    this.playerName = next.trim().slice(0, 16) || "Voce";
+    this.playerName = next.trim().slice(0, 16) || "Você";
     try {
       localStorage.setItem(NAME_KEY, this.playerName);
     } catch {
@@ -356,12 +500,19 @@ export class StartScene extends Phaser.Scene {
   }
 
   private start(online: boolean): void {
+    try {
+      localStorage.setItem(ONBOARDING_COMPLETE_KEY, "1");
+      localStorage.setItem(PLAY_MODE_KEY, online ? "online" : "offline");
+    } catch {
+      // Persistence is an enhancement; blocked storage must never block play.
+    }
     const collision: CollisionConfig = DEFAULT_COLLISION;
     const data: GameStartData = {
       level: ageToLevel(this.age),
       collision,
       online,
       name: this.playerName,
+      skinId: this.skinId,
       challengeKind: this.selectedChallengeKind(),
     };
     this.scene.start(SCENE_KEYS.Game, data);

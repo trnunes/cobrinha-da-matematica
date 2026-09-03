@@ -11,6 +11,7 @@ import type { Point } from "../../core/WorldState";
 import { buildSegments } from "../../core/rules/movement";
 import type { NetSnake } from "../../net/protocol";
 import { css, DEPTH, PALETTE, SNAKE_PALETTE, TEXTURE } from "../constants";
+import { getSnakeSkin } from "../skins";
 import { addText } from "../ui/TextStyles";
 import { interpPoint, lerpAngle } from "../util";
 
@@ -18,7 +19,7 @@ const MIN_SAMPLE_DIST = 0.5; // don't record a trail point if the head barely mo
 
 interface SnakeRender {
   head: Phaser.GameObjects.Image;
-  eyes: Phaser.GameObjects.Image;
+  face: Phaser.GameObjects.Image | null;
   halo: Phaser.GameObjects.Image | null;
   turboGlow: Phaser.GameObjects.Image;
   shield: Phaser.GameObjects.Image;
@@ -34,6 +35,8 @@ interface SnakeRender {
   currHeading: number;
   length: number;
   color: number;
+  bodyTexture: string;
+  tintWithPlayerColor: boolean;
   isSelf: boolean;
   seen: boolean;
 }
@@ -60,15 +63,18 @@ export class SnakesView {
 
   private create(snake: NetSnake): SnakeRender {
     const color = this.colorFor(snake.colorIndex);
+    const skin = getSnakeSkin(snake.skinId);
     const head = this.scene.add
-      .image(0, 0, TEXTURE.snakeHeadBase)
+      .image(0, 0, skin.headTexture)
       .setDepth(DEPTH.snakeHead)
-      .setDisplaySize(this.headSize, this.headSize)
-      .setTint(color);
-    const eyes = this.scene.add
-      .image(0, 0, TEXTURE.snakeEyes)
-      .setDepth(DEPTH.snakeEyes)
       .setDisplaySize(this.headSize, this.headSize);
+    if (skin.tintWithPlayerColor) head.setTint(color);
+    const face = skin.faceTexture
+      ? this.scene.add
+          .image(0, 0, skin.faceTexture)
+          .setDepth(DEPTH.snakeEyes)
+          .setDisplaySize(this.headSize, this.headSize)
+      : null;
     const turboGlow = this.scene.add
       .image(0, 0, TEXTURE.particle)
       .setDepth(DEPTH.selfRing)
@@ -89,7 +95,7 @@ export class SnakesView {
       .setOrigin(0.5, 1);
     return {
       head,
-      eyes,
+      face,
       halo: null,
       turboGlow,
       shield,
@@ -105,6 +111,8 @@ export class SnakesView {
       currHeading: snake.heading,
       length: snake.length,
       color,
+      bodyTexture: skin.bodyTexture,
+      tintWithPlayerColor: skin.tintWithPlayerColor,
       isSelf: false,
       seen: true,
     };
@@ -186,7 +194,7 @@ export class SnakesView {
       const heading = lerpAngle(r.prevHeading, r.currHeading, alpha);
 
       r.head.setPosition(head.x, head.y).setRotation(heading);
-      r.eyes.setPosition(head.x, head.y).setRotation(heading);
+      r.face?.setPosition(head.x, head.y).setRotation(heading);
       r.label.setPosition(head.x, head.y - this.headSize * 0.8);
       if (r.halo) r.halo.setPosition(head.x, head.y);
       if (r.turboActive) {
@@ -245,7 +253,7 @@ export class SnakesView {
     if (!r) return;
     const base = this.headSize;
     this.scene.tweens.add({
-      targets: [r.head, r.eyes],
+      targets: r.face ? [r.head, r.face] : [r.head],
       displayWidth: base * 1.18,
       displayHeight: base * 1.18,
       duration: 110,
@@ -253,7 +261,7 @@ export class SnakesView {
       ease: "Sine.inOut",
       onComplete: () => {
         r.head.setDisplaySize(base, base);
-        r.eyes.setDisplaySize(base, base);
+        r.face?.setDisplaySize(base, base);
       },
     });
   }
@@ -261,10 +269,10 @@ export class SnakesView {
   private ensureBodies(r: SnakeRender, count: number): void {
     while (r.bodies.length < count) {
       const sprite = this.scene.add
-        .image(0, 0, TEXTURE.snakeBodyBase)
+        .image(0, 0, r.bodyTexture)
         .setDepth(DEPTH.snakeBody)
-        .setDisplaySize(this.bodySize, this.bodySize)
-        .setTint(r.color);
+        .setDisplaySize(this.bodySize, this.bodySize);
+      if (r.tintWithPlayerColor) sprite.setTint(r.color);
       r.bodies.push(sprite);
     }
   }
@@ -283,7 +291,7 @@ export class SnakesView {
 
   private destroyRender(r: SnakeRender): void {
     r.head.destroy();
-    r.eyes.destroy();
+    r.face?.destroy();
     r.halo?.destroy();
     r.turboGlow.destroy();
     r.shield.destroy();

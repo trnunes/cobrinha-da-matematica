@@ -231,6 +231,165 @@ function drawSnakeEyes(ctx: Ctx, w: number, h: number): void {
   ctx.stroke();
 }
 
+/** Angular orange skin inspired by skins/skin1.jpeg. Faces +x. */
+function drawOrangeSnakeHead(ctx: Ctx, _w: number, _h: number): void {
+  const orange = 0xf59e0b;
+  const edge = 0x7c3f00;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+
+  // Pointed ears from the original drawing.
+  ctx.fillStyle = hex(orange);
+  ctx.strokeStyle = hex(edge);
+  ctx.lineWidth = 3;
+  for (const points of [
+    [[27, 18], [35, 3], [43, 18]],
+    [[27, 46], [35, 61], [43, 46]],
+  ] as const) {
+    ctx.beginPath();
+    ctx.moveTo(points[0][0], points[0][1]);
+    ctx.lineTo(points[1][0], points[1][1]);
+    ctx.lineTo(points[2][0], points[2][1]);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Broad angular head and triangular snout.
+  ctx.beginPath();
+  ctx.moveTo(10, 18);
+  ctx.lineTo(39, 12);
+  ctx.lineTo(60, 32);
+  ctx.lineTo(39, 52);
+  ctx.lineTo(10, 46);
+  ctx.lineTo(18, 32);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Friendly face, kept bold enough to read at gameplay size.
+  for (const y of [24, 40]) {
+    ctx.fillStyle = hex(PALETTE.eye);
+    ctx.beginPath();
+    ctx.arc(43, y, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = hex(PALETTE.pupil);
+    ctx.beginPath();
+    ctx.arc(46, y, 2.7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.strokeStyle = rgba(0xffffff, 0.42);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(18, 24);
+  ctx.lineTo(34, 20);
+  ctx.moveTo(17, 32);
+  ctx.lineTo(34, 29);
+  ctx.moveTo(18, 40);
+  ctx.lineTo(34, 43);
+  ctx.stroke();
+}
+
+/** Faceted orange body pieces matching the linked shapes in skin1.jpeg. */
+function drawOrangeSnakeBody(ctx: Ctx, w: number, h: number): void {
+  const cx = w / 2;
+  const cy = h / 2;
+  ctx.fillStyle = hex(0xf59e0b);
+  ctx.strokeStyle = hex(0x7c3f00);
+  ctx.lineWidth = 3.5;
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(cx, 3);
+  ctx.lineTo(w - 5, 14);
+  ctx.lineTo(w - 3, cy);
+  ctx.lineTo(w - 7, h - 8);
+  ctx.lineTo(cx, h - 3);
+  ctx.lineTo(5, h - 12);
+  ctx.lineTo(3, cy);
+  ctx.lineTo(8, 9);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = rgba(0xffffff, 0.38);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(13, 18);
+  ctx.lineTo(38, 10);
+  ctx.moveTo(11, 29);
+  ctx.lineTo(43, 20);
+  ctx.moveTo(14, 40);
+  ctx.lineTo(40, 32);
+  ctx.stroke();
+}
+
+/** Smooth green skin with the pink face detail from skins/skin2.jpeg. Faces +x. */
+function drawGreenSnakeHead(ctx: Ctx, _w: number, _h: number): void {
+  const green = 0x65a30d;
+  const edge = 0x365314;
+  ctx.fillStyle = hex(green);
+  ctx.strokeStyle = hex(edge);
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.ellipse(31, 32, 28, 23, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = rgba(0xa3e635, 0.65);
+  ctx.beginPath();
+  ctx.ellipse(23, 24, 14, 7, -0.35, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = hex(PALETTE.eye);
+  ctx.beginPath();
+  ctx.arc(45, 23, 6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = hex(PALETTE.pupil);
+  ctx.beginPath();
+  ctx.arc(48, 23, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = hex(edge);
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(45, 34, 9, -0.55, 0.45);
+  ctx.stroke();
+
+  // Small pink tongue / face patch, the strongest accent in the drawing.
+  ctx.fillStyle = hex(0xf472b6);
+  ctx.strokeStyle = hex(0x9d174d);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(54, 36);
+  ctx.lineTo(63, 40);
+  ctx.lineTo(55, 44);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+}
+
+/** Rounded green body with wax-pencil-style highlights. */
+function drawGreenSnakeBody(ctx: Ctx, w: number, h: number): void {
+  const cx = w / 2;
+  const cy = h / 2;
+  ctx.fillStyle = hex(0x65a30d);
+  ctx.strokeStyle = hex(0x365314);
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, 25, 23, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = rgba(0xd9f99d, 0.58);
+  ctx.lineWidth = 2.2;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.arc(cx - 2, cy - 1, 15, 2.45, 4.8);
+  ctx.moveTo(14, 34);
+  ctx.quadraticCurveTo(27, 42, 42, 34);
+  ctx.stroke();
+}
+
 function makeBubbleDrawer(color: number) {
   return (ctx: Ctx, w: number, h: number): void => {
     const cx = w / 2;
@@ -572,6 +731,10 @@ export function generateAllTextures(scene: Phaser.Scene): void {
   canvasTexture(scene, TEXTURE.snakeHeadBase, 64, 64, drawSnakeHeadBase);
   canvasTexture(scene, TEXTURE.snakeBodyBase, 56, 56, drawSnakeBodyBase);
   canvasTexture(scene, TEXTURE.snakeEyes, 64, 64, drawSnakeEyes);
+  canvasTexture(scene, TEXTURE.orangeSnakeHead, 64, 64, drawOrangeSnakeHead);
+  canvasTexture(scene, TEXTURE.orangeSnakeBody, 56, 56, drawOrangeSnakeBody);
+  canvasTexture(scene, TEXTURE.greenSnakeHead, 64, 64, drawGreenSnakeHead);
+  canvasTexture(scene, TEXTURE.greenSnakeBody, 56, 56, drawGreenSnakeBody);
   PALETTE.bubble.forEach((color, i) => {
     canvasTexture(scene, TEXTURE.bubble[i], 128, 128, makeBubbleDrawer(color));
   });

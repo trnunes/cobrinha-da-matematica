@@ -10,7 +10,7 @@
 
 import { Arena } from "../core/Simulation";
 import { arenaView } from "./protocol";
-import type { LevelId, SimConfig } from "../core/WorldState";
+import type { LevelId, SimConfig, SnakeSkinId } from "../core/WorldState";
 import type { SessionInfo, SnapshotListener, Transport } from "./Transport";
 
 const MAX_FRAME_MS = 250; // cap catch-up after a stall (tab switch)
@@ -34,6 +34,7 @@ export class LocalTransport implements Transport {
     private readonly config: SimConfig,
     private readonly level: LevelId,
     seed: number,
+    private readonly skinId: SnakeSkinId = "classic",
   ) {
     this.arena = new Arena(config, level, seed);
     this.stepMs = 1000 / config.simTickHz;
@@ -44,7 +45,7 @@ export class LocalTransport implements Transport {
   start(name: string): void {
     this.playerName = name || "Você";
     this.selfId = "local-player";
-    this.arena.addHuman(this.selfId, this.playerName, this.level, this.config.challengeKind);
+    this.arena.addHuman(this.selfId, this.playerName, this.level, this.config.challengeKind, this.skinId);
     this.running = true;
     for (const cb of this.readyListeners) {
       cb({ selfId: this.selfId, level: this.level, config: this.config });
@@ -92,7 +93,7 @@ export class LocalTransport implements Transport {
 
   respawn(): void {
     this.arena.removeSnake(this.selfId);
-    this.arena.addHuman(this.selfId, this.playerName, this.level, this.config.challengeKind);
+    this.arena.addHuman(this.selfId, this.playerName, this.level, this.config.challengeKind, this.skinId);
     this.emit();
   }
 

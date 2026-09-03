@@ -18,6 +18,9 @@ export interface ButtonOptions {
   textColor?: number;
   fontSize?: number;
   selected?: boolean;
+  labelX?: number;
+  /** Extra invisible area around the face, making near-edge taps forgiving. */
+  hitPadding?: number;
 }
 
 export interface Button {
@@ -34,11 +37,12 @@ export function createButton(scene: Phaser.Scene, opts: ButtonOptions): Button {
   const textColor = opts.textColor ?? PALETTE.onPrimary;
   const fontSize = opts.fontSize ?? Math.round(height * 0.42);
   const radius = Math.min(20, height / 2);
+  const hitPadding = Math.max(0, opts.hitPadding ?? 0);
 
   const container = scene.add.container(opts.x, opts.y);
   const shadow = scene.add.graphics();
   const face = scene.add.graphics();
-  const label = addText(scene, 0, 0, opts.label, fontSize, textColor);
+  const label = addText(scene, opts.labelX ?? 0, 0, opts.label, fontSize, textColor);
 
   let selected = opts.selected ?? false;
 
@@ -62,8 +66,17 @@ export function createButton(scene: Phaser.Scene, opts: ButtonOptions): Button {
   redraw(false);
   container.add([shadow, face, label]);
   container.setSize(width, height);
+  // Phaser adds a Container's display origin before calling the hit callback,
+  // so this rectangle is expressed in 0..width / 0..height coordinates. The
+  // padding is invisible: it accepts slightly imprecise taps without moving or
+  // scaling the visible button.
   container.setInteractive(
-    new Phaser.Geom.Rectangle(-width / 2, -height / 2, width, height),
+    new Phaser.Geom.Rectangle(
+      -hitPadding,
+      -hitPadding,
+      width + hitPadding * 2,
+      height + hitPadding * 2,
+    ),
     Phaser.Geom.Rectangle.Contains,
   );
 
@@ -75,8 +88,9 @@ export function createButton(scene: Phaser.Scene, opts: ButtonOptions): Button {
     opts.onClick();
   });
   container.on("pointerup", () => {
-    redraw(true);
+    redraw(false);
   });
+  container.on("pointerupoutside", () => redraw(false));
 
   return {
     container,

@@ -16,7 +16,7 @@ import type * as Party from "partykit/server";
 import { Arena } from "../src/core/Simulation";
 import { arenaView } from "../src/net/protocol";
 import type { ClientMessage } from "../src/net/protocol";
-import type { ChallengeKind, LevelId } from "../src/core/WorldState";
+import type { ChallengeKind, LevelId, SnakeSkinId } from "../src/core/WorldState";
 import { DEFAULT_COLLISION, makeSimConfig } from "../src/game/constants";
 
 const LEVEL: LevelId = "praticando"; // arena default (bots + speed profile)
@@ -24,11 +24,13 @@ const SERVER_ANSWER_RADIUS = 44; // device-agnostic on the server; client sizes 
 
 const LEVELS: LevelId[] = ["comecando", "praticando", "desafio"];
 const KINDS: ChallengeKind[] = ["math", "letters", "english"];
+const SKINS: SnakeSkinId[] = ["classic", "orange", "green"];
 
 interface Player {
   name: string;
   level: LevelId;
   kind: ChallengeKind;
+  skinId: SnakeSkinId;
 }
 
 export default class ArenaServer implements Party.Server {
@@ -64,9 +66,10 @@ export default class ArenaServer implements Party.Server {
           name: sanitizeName(msg.name),
           level: LEVELS.includes(msg.level) ? msg.level : LEVEL,
           kind: KINDS.includes(msg.challengeKind) ? msg.challengeKind : "math",
+          skinId: msg.skinId && SKINS.includes(msg.skinId) ? msg.skinId : "classic",
         };
         if (!this.players.has(sender.id)) {
-          this.arena.addHuman(sender.id, player.name, player.level, player.kind);
+          this.arena.addHuman(sender.id, player.name, player.level, player.kind, player.skinId);
           this.players.set(sender.id, player);
         }
         const me = this.players.get(sender.id) ?? player;
@@ -95,7 +98,7 @@ export default class ArenaServer implements Party.Server {
         const me = this.players.get(sender.id);
         if (me) {
           this.arena.removeSnake(sender.id);
-          this.arena.addHuman(sender.id, me.name, me.level, me.kind);
+          this.arena.addHuman(sender.id, me.name, me.level, me.kind, me.skinId);
         }
         break;
       }

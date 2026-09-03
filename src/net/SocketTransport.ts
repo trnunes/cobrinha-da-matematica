@@ -11,7 +11,7 @@
 import PartySocket from "partysocket";
 import type { ClientMessage, ServerMessage } from "./protocol";
 import type { SessionInfo, SnapshotListener, Transport } from "./Transport";
-import type { ChallengeKind, LevelId } from "../core/WorldState";
+import type { ChallengeKind, LevelId, SnakeSkinId } from "../core/WorldState";
 
 const ARENA_ROOM = "main"; // single shared arena room (could be a class/room code later)
 
@@ -27,6 +27,7 @@ export class SocketTransport implements Transport {
     private readonly host: string,
     private readonly level: LevelId,
     private readonly challengeKind: ChallengeKind,
+    private readonly skinId: SnakeSkinId = "classic",
     private readonly room: string = ARENA_ROOM,
   ) {}
 
@@ -35,7 +36,13 @@ export class SocketTransport implements Transport {
     this.socket = new PartySocket({ host: this.host, room: this.room });
 
     this.socket.addEventListener("open", () =>
-      this.send({ t: "join", name: this.name, level: this.level, challengeKind: this.challengeKind }),
+      this.send({
+        t: "join",
+        name: this.name,
+        level: this.level,
+        challengeKind: this.challengeKind,
+        skinId: this.skinId,
+      }),
     );
     this.socket.addEventListener("message", (ev: MessageEvent) => this.onMessage(ev));
   }

@@ -27,6 +27,7 @@ import { resolveAnswer, startSnakeChallenge } from "./rules/challenge";
 import { recomputeSegments, seedTrail } from "./rules/movement";
 import { answerCountForSnake } from "./rules/spawning";
 import { updateBots } from "./rules/bots";
+import { arenaView } from "../net/protocol";
 
 function makeConfig(over: Partial<SimConfig> = {}): SimConfig {
   return {
@@ -232,6 +233,24 @@ describe("food (steady growth)", () => {
     expect(snake.segmentCount).toBe(before + SOLO.foodGrowth);
     expect(snake.score).toBe(SOLO.foodScore);
     expect(arena.food).toHaveLength(SOLO.foodTarget); // refilled
+  });
+});
+
+describe("snake skins", () => {
+  it("defaults to the classic skin", () => {
+    const arena = createArena(makeConfig({ botTarget: 0, foodTarget: 0 }), "comecando", 4);
+    const snake = addHuman(arena, "classic-player", "Clássico");
+    expect(snake.skinId).toBe("classic");
+  });
+
+  it("keeps the selected skin in authoritative state and network snapshots", () => {
+    const cfg = makeConfig({ botTarget: 0, foodTarget: 0 });
+    const arena = createArena(cfg, "praticando", 5);
+    const snake = addHuman(arena, "green-player", "Verdinha", "praticando", "math", "green");
+
+    expect(snake.skinId).toBe("green");
+    const view = arenaView(arena, snake.id, cfg.aoiRadius);
+    expect(view.snakes.find((item) => item.id === snake.id)?.skinId).toBe("green");
   });
 });
 

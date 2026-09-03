@@ -14,11 +14,15 @@ npm.cmd run verify
 Desktop:
 
 - Open the local app.
-- Confirm the flow is age -> subject -> play.
+- Confirm the first visit follows `idade -> matéria -> personalização`.
 - Choose age `7`.
 - Choose `Portugues`.
-- Confirm final screen shows age, subject, difficulty, name, and play buttons.
+- Confirm final screen shows age, subject, difficulty, optional name, skins, and
+  play buttons.
 - Start offline and verify the arena opens.
+- Return to the start screen and confirm the saved profile opens directly on the
+  ready step with `Jogar de novo` as the main action.
+- Confirm `Mudar perfil` restarts the full flow at age selection.
 
 Mobile portrait:
 
@@ -26,8 +30,9 @@ Mobile portrait:
 - Confirm the title is not cut off.
 - Confirm age buttons fit and are readable.
 - Confirm subject buttons are stacked vertically.
-- Confirm `Jogar online`, `Treinar offline`, and `Alterar` fit.
+- Confirm `Jogar online`, `Treinar offline`, and `Mudar perfil` fit.
 - Start offline and verify the arena opens.
+- Reload and confirm the last play mode becomes the primary one-tap action.
 
 ## Multiplayer
 
@@ -88,6 +93,17 @@ English:
 - Prompt asks for the English word.
 - Answer bubbles are English options.
 - Option count grows with streak.
+
+## Snake skins
+
+- On the final onboarding step, confirm `Clássica`, `Laranjinha`, and `Verdinha`
+  are visible with distinct previews.
+- Select each skin and confirm the white selection outline moves immediately.
+- Reload the page and confirm the last selected skin remains selected.
+- Start an offline run and confirm the chosen head and body render without
+  changing the snake's collision size.
+- In two online clients, confirm each player sees the other player's chosen skin.
+- Die and respawn, then confirm the chosen skin is preserved.
 
 ## Button Interaction
 

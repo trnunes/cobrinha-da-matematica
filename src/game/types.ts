@@ -1,5 +1,5 @@
 /** Game-layer shared types (Phaser side). */
-import type { ChallengeKind, CollisionConfig, DeathReason, LevelId } from "../core/WorldState";
+import type { ChallengeKind, CollisionConfig, DeathReason, LevelId, SnakeSkinId } from "../core/WorldState";
 
 export type DeviceKind = "desktop" | "tablet" | "phone";
 export type Orientation = "portrait" | "landscape";
@@ -24,6 +24,7 @@ export interface GameStartData {
   /** Online = real multiplayer via PartyKit; offline = local arena with bots. */
   online: boolean;
   name: string;
+  skinId?: SnakeSkinId;
   /** Periodic challenge type: math (default), letters (phonics), or english. */
   challengeKind?: ChallengeKind;
 }
@@ -34,6 +35,7 @@ export interface GameOverData {
   collision: CollisionConfig;
   online: boolean;
   name: string;
+  skinId: SnakeSkinId;
   /** Challenge type, so "Jogar de novo" replays the same mode. */
   challengeKind: ChallengeKind;
   score: number;

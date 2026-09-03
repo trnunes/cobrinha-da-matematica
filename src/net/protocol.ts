@@ -23,6 +23,7 @@ import type {
   LevelId,
   SimConfig,
   SimEvent,
+  SnakeSkinId,
 } from "../core/WorldState";
 
 /** A snake as seen on the wire: head + length only; the client rebuilds the body. */
@@ -31,6 +32,8 @@ export interface NetSnake {
   name: string;
   isBot: boolean;
   colorIndex: number;
+  /** Optional so a new client can still render snapshots from an older server. */
+  skinId?: SnakeSkinId;
   alive: boolean;
   x: number;
   y: number;
@@ -117,7 +120,7 @@ export interface ClientSnapshot {
 // ── messages ──────────────────────────────────────────────────────────────────
 
 export type ClientMessage =
-  | { t: "join"; name: string; level: LevelId; challengeKind: ChallengeKind }
+  | { t: "join"; name: string; level: LevelId; challengeKind: ChallengeKind; skinId?: SnakeSkinId }
   | { t: "steer"; angle: number }
   | { t: "fire" }
   | { t: "ray" }
@@ -163,6 +166,7 @@ export function arenaView(
       name: s.name,
       isBot: s.isBot,
       colorIndex: s.colorIndex,
+      skinId: s.skinId,
       alive: s.alive,
       x: s.headX,
       y: s.headY,
