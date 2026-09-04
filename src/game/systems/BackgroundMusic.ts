@@ -6,7 +6,7 @@ export const MUSIC_TITLE = "Voltinhas no Jardim";
 export const MUSIC_BPM = 108;
 
 const MUSIC_ENABLED_KEY = "cobrinha-music-enabled";
-const MASTER_VOLUME = 0.1;
+export const MUSIC_MASTER_VOLUME = 0.32;
 const LOOK_AHEAD_SECONDS = 0.3;
 const SCHEDULER_INTERVAL_MS = 80;
 const STEP_SECONDS = 60 / MUSIC_BPM / 2;
@@ -95,7 +95,7 @@ export class BackgroundMusic {
     if (!ctx) return;
     this.step = 0;
     this.nextNoteAt = ctx.currentTime + 0.06;
-    this.fadeTo(MASTER_VOLUME, 0.18);
+    this.fadeTo(MUSIC_MASTER_VOLUME, 0.18);
     this.scheduleAhead();
     this.timer = window.setInterval(() => this.scheduleAhead(), SCHEDULER_INTERVAL_MS);
   }
