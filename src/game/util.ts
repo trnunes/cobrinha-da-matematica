@@ -1,5 +1,4 @@
 /** Small render-side helpers (interpolation + formatting). */
-import type { Point } from "../core/WorldState";
 
 const TWO_PI = Math.PI * 2;
 
@@ -17,10 +16,6 @@ export function lerpAngle(a: number, b: number, t: number): number {
   if (diff > Math.PI) diff -= TWO_PI;
   if (diff < -Math.PI) diff += TWO_PI;
   return a + diff * t;
-}
-
-export function interpPoint(a: Point, b: Point, t: number): Point {
-  return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) };
 }
 
 /** Whole seconds remaining, for the HUD timer. */

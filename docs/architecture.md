@@ -97,3 +97,24 @@ Subject maps to `ChallengeKind`:
 
 Each snake carries its own level and challenge kind, so different ages/subjects
 can share the same arena.
+
+## Performance Budget
+
+- The authoritative simulation stays at 30 Hz for movement and collision
+  accuracy. The PartyKit room publishes snapshots at 15 Hz, a steady 66.7 ms
+  cadence, and declares that cadence in the `welcome` message.
+- The client interpolates heads, bodies, and projectiles between snapshots.
+  Snapshot arrival captures the currently rendered position first, so normal
+  network jitter does not turn into a visible position jump.
+- Steering is latest-value-wins and is sent at most every 50 ms. Sending the
+  same pointer direction on every browser frame only adds Durable Object events;
+  it does not increase the 30 Hz simulation accuracy.
+- Snapshot-derived static layers and HUD data update only when a snapshot
+  arrives. Snake and projectile transforms continue to render every frame.
+- The world grid uses a camera-sized `TileSprite` aligned to 100 px cells. Never
+  make this TileSprite world-sized: Phaser's Canvas fallback allocates a backing
+  canvas matching the object, which made the old 2600 x 2600 grid expensive on
+  low-end devices.
+- Render trails append samples and reuse segment points. Avoid per-frame point
+  objects or rescanning the full retained trail, because those allocations show
+  up as periodic garbage-collection pauses during long rounds.

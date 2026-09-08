@@ -8,14 +8,19 @@
  */
 import Phaser from "phaser";
 import type { Point } from "../../core/WorldState";
-import { buildSegments } from "../../core/rules/movement";
 import type { NetSnake } from "../../net/protocol";
 import { css, DEPTH, PALETTE, SNAKE_PALETTE, TEXTURE } from "../constants";
 import { getSnakeSkin } from "../skins";
 import { addText } from "../ui/TextStyles";
-import { interpPoint, lerpAngle } from "../util";
-
-const MIN_SAMPLE_DIST = 0.5; // don't record a trail point if the head barely moved
+import { lerp, lerpAngle } from "../util";
+import {
+  appendTrailSample,
+  captureInterpolatedPoints,
+  copyPoints,
+  createClientRenderTrail,
+  rebuildSegmentsFromTail,
+  type ClientRenderTrail,
+} from "./SnakeTrail";
 
 interface SnakeRender {
   head: Phaser.GameObjects.Image;
@@ -23,12 +28,11 @@ interface SnakeRender {
   halo: Phaser.GameObjects.Image | null;
   turboGlow: Phaser.GameObjects.Image;
   shield: Phaser.GameObjects.Image;
-  bodyShields: Phaser.GameObjects.Image[];
   shielded: boolean;
   turboActive: boolean;
   label: Phaser.GameObjects.Text;
   bodies: Phaser.GameObjects.Image[];
-  trail: Point[];
+  trail: ClientRenderTrail;
   prevSegments: Point[];
   currSegments: Point[];
   prevHeading: number;
@@ -100,12 +104,11 @@ export class SnakesView {
       halo: null,
       turboGlow,
       shield,
-      bodyShields: [],
       shielded: false,
       turboActive: false,
       label,
       bodies: [],
-      trail: [],
+      trail: createClientRenderTrail(),
       prevSegments: [],
       currSegments: [],
       prevHeading: snake.heading,
@@ -121,7 +124,7 @@ export class SnakesView {
   }
 
   /** Apply a new snapshot's snake list: update trails + segment targets. */
-  sync(snakes: NetSnake[], selfId: string): void {
+  sync(snakes: NetSnake[], selfId: string, alpha = 1): void {
     for (const r of this.renders.values()) r.seen = false;
 
     for (const snake of snakes) {
@@ -136,17 +139,21 @@ export class SnakesView {
       r.shielded = snake.shielded;
       r.turboActive = snake.turboActive;
 
-      // Record the head sample (skip if it barely moved, to bound the trail).
-      const last = r.trail[0];
-      if (!last || Math.hypot(snake.x - last.x, snake.y - last.y) > MIN_SAMPLE_DIST) {
-        r.trail.unshift({ x: snake.x, y: snake.y });
-        this.trimTrail(r);
-      }
-
-      r.prevSegments = r.currSegments.length ? r.currSegments : [];
-      r.currSegments = buildSegments(r.trail, snake.x, snake.y, snake.length, this.spacing);
-      if (r.prevSegments.length === 0) r.prevSegments = r.currSegments;
-      r.prevHeading = r.currHeading;
+      const hadSegments = r.currSegments.length > 0;
+      if (hadSegments) captureInterpolatedPoints(r.prevSegments, r.currSegments, alpha);
+      appendTrailSample(r.trail, snake.x, snake.y, (r.length + 3) * this.spacing);
+      rebuildSegmentsFromTail(
+        r.currSegments,
+        r.trail,
+        snake.x,
+        snake.y,
+        snake.length,
+        this.spacing,
+      );
+      if (!hadSegments) copyPoints(r.prevSegments, r.currSegments);
+      r.prevHeading = hadSegments
+        ? lerpAngle(r.prevHeading, r.currHeading, alpha)
+        : snake.heading;
       r.currHeading = snake.heading;
 
       // Lazily attach a halo for the local player (rendered under the head).
@@ -170,20 +177,6 @@ export class SnakesView {
     }
   }
 
-  private trimTrail(r: SnakeRender): void {
-    const needed = (r.length + 3) * this.spacing;
-    let acc = 0;
-    let cut = r.trail.length;
-    for (let i = 1; i < r.trail.length; i++) {
-      acc += Math.hypot(r.trail[i].x - r.trail[i - 1].x, r.trail[i].y - r.trail[i - 1].y);
-      if (acc >= needed) {
-        cut = i + 1;
-        break;
-      }
-    }
-    if (cut < r.trail.length) r.trail.length = cut;
-  }
-
   /** Per-frame interpolated draw. */
   render(alpha: number, view: Phaser.Geom.Rectangle): void {
     const margin = this.bodySize;
@@ -192,15 +185,17 @@ export class SnakesView {
       const psegs = r.prevSegments;
       if (segs.length === 0) continue;
 
-      const head = interpPoint(psegs[0] ?? segs[0], segs[0], alpha);
+      const previousHead = psegs[0] ?? segs[0];
+      const headX = lerp(previousHead.x, segs[0].x, alpha);
+      const headY = lerp(previousHead.y, segs[0].y, alpha);
       const heading = lerpAngle(r.prevHeading, r.currHeading, alpha);
 
-      r.head.setPosition(head.x, head.y).setRotation(heading);
-      r.face?.setPosition(head.x, head.y).setRotation(heading);
-      r.label.setPosition(head.x, head.y - this.headSize * 0.8);
-      if (r.halo) r.halo.setPosition(head.x, head.y);
+      r.head.setPosition(headX, headY).setRotation(heading);
+      r.face?.setPosition(headX, headY).setRotation(heading);
+      r.label.setPosition(headX, headY - this.headSize * 0.8);
+      if (r.halo) r.halo.setPosition(headX, headY);
       if (r.turboActive) {
-        r.turboGlow.setVisible(true).setPosition(head.x, head.y);
+        r.turboGlow.setVisible(true).setPosition(headX, headY);
         r.turboGlow.rotation -= 0.08;
         r.turboGlow.setScale(1 + Math.sin(this.scene.time.now / 75) * 0.08);
       } else if (r.turboGlow.visible) {
@@ -209,7 +204,7 @@ export class SnakesView {
 
       if (r.shielded) {
         // Slowly spin the force-field ring so the armor reads as "active".
-        r.shield.setVisible(true).setPosition(head.x, head.y);
+        r.shield.setVisible(true).setPosition(headX, headY);
         r.shield.rotation += 0.05;
       } else if (r.shield.visible) {
         r.shield.setVisible(false);
@@ -217,35 +212,25 @@ export class SnakesView {
 
       const bodyCount = segs.length - 1;
       this.ensureBodies(r, bodyCount);
-      if (r.shielded) this.ensureBodyShields(r, bodyCount);
       for (let i = 1; i < segs.length; i++) {
         const prevSeg = psegs[Math.min(i, psegs.length - 1)] ?? segs[i];
-        const p = interpPoint(prevSeg, segs[i], alpha);
+        const x = lerp(prevSeg.x, segs[i].x, alpha);
+        const y = lerp(prevSeg.y, segs[i].y, alpha);
         const sprite = r.bodies[i - 1];
-        const shield = r.bodyShields[i - 1];
         if (
-          p.x < view.x - margin ||
-          p.x > view.right + margin ||
-          p.y < view.y - margin ||
-          p.y > view.bottom + margin
+          x < view.x - margin ||
+          x > view.right + margin ||
+          y < view.y - margin ||
+          y > view.bottom + margin
         ) {
           sprite.setVisible(false);
-          shield?.setVisible(false);
           continue;
         }
         sprite.setVisible(true);
-        sprite.setPosition(p.x, p.y);
+        sprite.setPosition(x, y);
         sprite.setDepth(DEPTH.snakeBody + (segs.length - i));
-        if (r.shielded && shield) {
-          shield.setVisible(true);
-          shield.setPosition(p.x, p.y);
-          shield.rotation -= 0.018;
-        }
       }
       for (let j = bodyCount; j < r.bodies.length; j++) r.bodies[j].setVisible(false);
-      for (let j = r.shielded ? bodyCount : 0; j < r.bodyShields.length; j++) {
-        r.bodyShields[j].setVisible(false);
-      }
     }
   }
 
@@ -279,18 +264,6 @@ export class SnakesView {
     }
   }
 
-  private ensureBodyShields(r: SnakeRender, count: number): void {
-    while (r.bodyShields.length < count) {
-      const sprite = this.scene.add
-        .image(0, 0, TEXTURE.shield)
-        .setDepth(DEPTH.shield)
-        .setDisplaySize(this.bodySize * 1.55, this.bodySize * 1.55)
-        .setAlpha(0.72)
-        .setVisible(false);
-      r.bodyShields.push(sprite);
-    }
-  }
-
   private destroyRender(r: SnakeRender): void {
     r.head.destroy();
     r.face?.destroy();
@@ -299,7 +272,6 @@ export class SnakesView {
     r.shield.destroy();
     r.label.destroy();
     for (const b of r.bodies) b.destroy();
-    for (const s of r.bodyShields) s.destroy();
   }
 
   destroy(): void {

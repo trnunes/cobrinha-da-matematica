@@ -17,6 +17,8 @@ export interface SessionInfo {
   selfId: string;
   level: LevelId;
   config: SimConfig;
+  /** Snapshot cadence can be lower than the authoritative simulation cadence. */
+  snapshotHz?: number;
 }
 
 export interface Transport {

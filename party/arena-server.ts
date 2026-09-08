@@ -21,6 +21,11 @@ import { DEFAULT_COLLISION, makeSimConfig } from "../src/game/constants";
 
 const LEVEL: LevelId = "praticando"; // arena default (bots + speed profile)
 const SERVER_ANSWER_RADIUS = 44; // device-agnostic on the server; client sizes its own sprites
+// The simulation remains at 30 Hz for collision accuracy, while state is sent
+// at a steady 15 Hz. The client interpolates the missing visual frames. This
+// halves JSON/AOI work and follows Cloudflare's 50-100 ms batching guidance for
+// high-frequency WebSocket state.
+export const SERVER_SNAPSHOT_HZ = 15;
 
 const LEVELS: LevelId[] = ["comecando", "praticando", "desafio"];
 const KINDS: ChallengeKind[] = ["math", "letters", "english"];
@@ -44,12 +49,18 @@ export default class ArenaServer implements Party.Server {
   private players = new Map<string, Player>(); // per-connection age/kind, kept for respawn
   private readonly stepMs: number;
   private readonly dtSeconds: number;
+  private readonly ticksPerSnapshot: number;
+  private ticksSinceSnapshot = 0;
 
   constructor(readonly room: Party.Room) {
     const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) | 0;
     this.arena = new Arena(this.config, LEVEL, seed);
     this.stepMs = 1000 / this.config.simTickHz;
     this.dtSeconds = 1 / this.config.simTickHz;
+    this.ticksPerSnapshot = this.config.simTickHz / SERVER_SNAPSHOT_HZ;
+    if (!Number.isInteger(this.ticksPerSnapshot)) {
+      throw new Error("SERVER_SNAPSHOT_HZ must divide simTickHz evenly");
+    }
   }
 
   onMessage(raw: string, sender: Party.Connection): void {
@@ -74,7 +85,13 @@ export default class ArenaServer implements Party.Server {
         }
         const me = this.players.get(sender.id) ?? player;
         sender.send(
-          JSON.stringify({ t: "welcome", selfId: sender.id, level: me.level, config: this.config }),
+          JSON.stringify({
+            t: "welcome",
+            selfId: sender.id,
+            level: me.level,
+            config: this.config,
+            snapshotHz: SERVER_SNAPSHOT_HZ,
+          }),
         );
         this.ensureLoop();
         break;
@@ -135,6 +152,9 @@ export default class ArenaServer implements Party.Server {
 
   private tick(): void {
     this.arena.step(this.dtSeconds);
+    this.ticksSinceSnapshot++;
+    if (this.ticksSinceSnapshot < this.ticksPerSnapshot) return;
+    this.ticksSinceSnapshot = 0;
     for (const conn of this.room.getConnections()) {
       if (!this.players.has(conn.id)) continue;
       const snap = arenaView(this.arena.state, conn.id, this.config.aoiRadius);

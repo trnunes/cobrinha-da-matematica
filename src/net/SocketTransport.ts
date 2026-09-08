@@ -14,6 +14,7 @@ import type { SessionInfo, SnapshotListener, Transport } from "./Transport";
 import type { ChallengeKind, LevelId, SnakeSkinId } from "../core/WorldState";
 
 const ARENA_ROOM = "main"; // single shared arena room (could be a class/room code later)
+export const STEER_SEND_INTERVAL_MS = 50;
 
 export class SocketTransport implements Transport {
   private socket: PartySocket | null = null;
@@ -22,6 +23,7 @@ export class SocketTransport implements Transport {
   private name = "Jogador";
   private paused = false;
   private pendingSteer: number | null = null;
+  private steerElapsedMs = 0;
 
   constructor(
     private readonly host: string,
@@ -56,7 +58,12 @@ export class SocketTransport implements Transport {
     }
     if (msg.t === "welcome") {
       for (const cb of this.readyListeners) {
-        cb({ selfId: msg.selfId, level: msg.level, config: msg.config });
+        cb({
+          selfId: msg.selfId,
+          level: msg.level,
+          config: msg.config,
+          snapshotHz: msg.snapshotHz,
+        });
       }
     } else if (msg.t === "snap") {
       for (const cb of this.snapListeners) cb(msg.snap);
@@ -73,9 +80,10 @@ export class SocketTransport implements Transport {
 
   sendSteer(angle: number): void {
     if (this.paused) return;
-    // Coalesce to one steer per outgoing flush; steering is "latest wins".
+    // Browser frames can run much faster than the authoritative simulation.
+    // Keep only the newest direction and flush at 20 Hz to avoid flooding the
+    // Durable Object with redundant WebSocket events.
     this.pendingSteer = angle;
-    this.flushSteer();
   }
 
   private flushSteer(): void {
@@ -106,6 +114,7 @@ export class SocketTransport implements Transport {
 
   setPaused(paused: boolean): void {
     this.paused = paused;
+    if (paused) this.pendingSteer = null;
   }
 
   respawn(): void {
@@ -116,8 +125,12 @@ export class SocketTransport implements Transport {
     this.send({ t: "quit" });
   }
 
-  update(_dtMs: number): void {
-    // Server-authoritative: nothing to step locally.
+  update(dtMs: number): void {
+    if (this.paused) return;
+    this.steerElapsedMs += Math.min(dtMs, 250);
+    if (this.steerElapsedMs < STEER_SEND_INTERVAL_MS) return;
+    this.steerElapsedMs %= STEER_SEND_INTERVAL_MS;
+    this.flushSteer();
   }
 
   stop(): void {

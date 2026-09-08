@@ -95,6 +95,7 @@ export class GameScene extends Phaser.Scene {
   private floating!: FloatingTextPool;
   private particles!: ParticleBurst;
   private touchRing!: Phaser.GameObjects.Image;
+  private worldGrid!: Phaser.GameObjects.TileSprite;
   private statusText!: Phaser.GameObjects.Text;
   private hudRoot!: Phaser.GameObjects.Container;
   private ready = false;
@@ -133,12 +134,16 @@ export class GameScene extends Phaser.Scene {
   private btnEnd!: Button;
   private btnHome!: Button;
 
-  private prev: ClientSnapshot | null = null;
   private curr: ClientSnapshot | null = null;
   private interpMs = 0;
   private stepMs = 1000 / 20;
   private selfHeadX = 0;
   private selfHeadY = 0;
+  private selfFromX = 0;
+  private selfFromY = 0;
+  private selfToX = 0;
+  private selfToY = 0;
+  private snapshotDirty = false;
 
   private finished = false;
   private lastMultiplier = 1;
@@ -174,9 +179,9 @@ export class GameScene extends Phaser.Scene {
     this.lastShots = 0;
     this.lastRays = 0;
     this.lastMushrooms = 0;
-    this.prev = null;
     this.curr = null;
     this.interpMs = 0;
+    this.snapshotDirty = false;
     this.deathDebugEnabled = this.shouldEnableDeathDebug();
     this.deathDebugSeen.clear();
     this.deathDebugEntries = [];
@@ -252,9 +257,13 @@ export class GameScene extends Phaser.Scene {
   private initWorld(info: SessionInfo): void {
     this.level = info.level;
     this.selfId = info.selfId;
-    this.stepMs = 1000 / info.config.simTickHz;
+    this.stepMs = 1000 / (info.snapshotHz ?? info.config.simTickHz);
     this.selfHeadX = info.config.worldWidth / 2;
     this.selfHeadY = info.config.worldHeight / 2;
+    this.selfFromX = this.selfHeadX;
+    this.selfFromY = this.selfHeadY;
+    this.selfToX = this.selfHeadX;
+    this.selfToY = this.selfHeadY;
 
     this.buildWorldBackground(info.config);
 
@@ -305,35 +314,50 @@ export class GameScene extends Phaser.Scene {
     const cam = this.cameras.main;
     cam.centerOn(this.selfHeadX, this.selfHeadY);
     const view = cam.worldView;
+    this.updateWorldGrid(view);
 
-    this.food.render(this.curr.food, view);
-    this.deathFood.render(this.curr.deathFood, view);
     this.snakes.render(alpha, view);
-    this.projectiles.render(this.curr.projectiles, view);
-    for (let i = 0; i < this.answers.length; i++) this.answers[i].update(this.curr.answers[i]);
-
-    this.updateHud();
+    this.projectiles.render(alpha, view);
+    if (this.snapshotDirty) {
+      this.food.render(this.curr.food, view);
+      this.deathFood.render(this.curr.deathFood, view);
+      for (let i = 0; i < this.answers.length; i++) this.answers[i].update(this.curr.answers[i]);
+      this.updateHud();
+      this.snapshotDirty = false;
+    }
     this.updateTouchRing(paused);
   }
 
   /** Interpolate the local head between the last two snapshots (camera + input). */
   private updateSelfHead(alpha: number): void {
-    if (!this.curr) return;
-    const cur = this.curr.snakes.find((s) => s.id === this.selfId);
-    if (!cur) return; // dead/removed: keep last known head
-    const prevSelf = this.prev?.snakes.find((s) => s.id === this.selfId) ?? cur;
-    this.selfHeadX = prevSelf.x + (cur.x - prevSelf.x) * alpha;
-    this.selfHeadY = prevSelf.y + (cur.y - prevSelf.y) * alpha;
+    this.selfHeadX = this.selfFromX + (this.selfToX - this.selfFromX) * alpha;
+    this.selfHeadY = this.selfFromY + (this.selfToY - this.selfFromY) * alpha;
   }
 
   // ── snapshots + events ───────────────────────────────────────────────────────
   private handleSnapshot(snap: ClientSnapshot): void {
-    this.prev = this.curr ?? snap;
+    const alpha = clamp(this.interpMs / this.stepMs, 0, 1);
+    const firstSnapshot = this.curr === null;
+    const nextSelf = snap.snakes.find((snake) => snake.id === snap.selfId);
+    if (nextSelf) {
+      this.selfFromX = firstSnapshot ? nextSelf.x : this.selfHeadX;
+      this.selfFromY = firstSnapshot ? nextSelf.y : this.selfHeadY;
+      this.selfToX = nextSelf.x;
+      this.selfToY = nextSelf.y;
+      if (firstSnapshot) {
+        this.selfHeadX = nextSelf.x;
+        this.selfHeadY = nextSelf.y;
+      }
+    }
     this.curr = snap;
     this.interpMs = 0;
+    this.snapshotDirty = true;
     this.indexSnakeNames(snap);
 
-    if (this.ready) this.snakes.sync(snap.snakes, snap.selfId);
+    if (this.ready) {
+      this.snakes.sync(snap.snakes, snap.selfId, alpha);
+      this.projectiles.sync(snap.projectiles, alpha);
+    }
 
     if (import.meta.env.DEV) {
       (window as unknown as DebugWindow).__snap = snap;
@@ -570,8 +594,18 @@ export class GameScene extends Phaser.Scene {
 
   // ── background ───────────────────────────────────────────────────────────────
   private buildWorldBackground(config: SimConfig): void {
-    this.add
-      .tileSprite(0, 0, config.worldWidth, config.worldHeight, TEXTURE.gridTile)
+    // A world-sized TileSprite creates a 2600x2600 backing canvas in Phaser's
+    // Canvas renderer. Keep only a camera-sized window and move its texture in
+    // world coordinates; WebGL and low-end Canvas devices render the same grid.
+    const camera = this.cameras.main;
+    this.worldGrid = this.add
+      .tileSprite(
+        0,
+        0,
+        Math.ceil(this.scale.width / camera.zoom) + 200,
+        Math.ceil(this.scale.height / camera.zoom) + 200,
+        TEXTURE.gridTile,
+      )
       .setOrigin(0, 0)
       .setDepth(DEPTH.bg);
 
@@ -579,6 +613,21 @@ export class GameScene extends Phaser.Scene {
     const border = this.add.graphics().setDepth(DEPTH.worldBorder);
     border.lineStyle(16, deadly ? PALETTE.danger : PALETTE.grid, deadly ? 0.9 : 0.7);
     border.strokeRoundedRect(0, 0, config.worldWidth, config.worldHeight, 40);
+  }
+
+  private updateWorldGrid(view: Phaser.Geom.Rectangle): void {
+    const padding = 100;
+    // Align the backing canvas to whole texture cells. Changing tilePosition
+    // marks a Canvas TileSprite dirty and repaints it, so leave the pattern
+    // untouched and move the already-filled window only when a cell is crossed.
+    const left = Math.floor((view.x - padding) / 100) * 100;
+    const top = Math.floor((view.y - padding) / 100) * 100;
+    const width = Math.ceil(view.width) + padding * 2;
+    const height = Math.ceil(view.height) + padding * 2;
+    if (this.worldGrid.width !== width || this.worldGrid.height !== height) {
+      this.worldGrid.setSize(width, height);
+    }
+    this.worldGrid.setPosition(left, top);
   }
 
   // ── HUD ──────────────────────────────────────────────────────────────────────

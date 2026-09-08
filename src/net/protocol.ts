@@ -130,7 +130,7 @@ export type ClientMessage =
   | { t: "quit" };
 
 export type ServerMessage =
-  | { t: "welcome"; selfId: string; level: LevelId; config: SimConfig }
+  | { t: "welcome"; selfId: string; level: LevelId; config: SimConfig; snapshotHz?: number }
   | { t: "snap"; snap: ClientSnapshot };
 
 // ── projection ──────────────────────────────────────────────────────────────────
