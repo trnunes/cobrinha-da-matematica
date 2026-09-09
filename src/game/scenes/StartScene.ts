@@ -240,32 +240,56 @@ export class StartScene extends Phaser.Scene {
     this.track(addText(this, CX, 280, this.bestLine(), 17, PALETTE.textDark));
     this.track(addText(this, CX, 307, "Escolha sua cobrinha", 20, PALETTE.textDark));
 
-    const skinXs = rowX(CX, 210, SNAKE_SKINS.length);
+    const portrait = this.scale.height > this.scale.width;
+    const compactSkinRow = !portrait && SNAKE_SKINS.length > 4;
+    const skinButtonWidth = portrait ? 190 : compactSkinRow ? 172 : 200;
+    const portraitSkinXs = [...rowX(CX, 210, 3), ...rowX(CX, 210, 2)];
+    const skinXs = portrait ? portraitSkinXs : rowX(CX, compactSkinRow ? 182 : 210, SNAKE_SKINS.length);
     SNAKE_SKINS.forEach((skin, index) => {
       const button = this.addButton({
         x: skinXs[index],
-        y: 350,
-        width: 200,
-        height: 70,
+        y: portrait && index >= 3 ? 415 : 350,
+        width: skinButtonWidth,
+        height: portrait ? 58 : 70,
         label: skin.label,
-        labelX: 30,
-        fontSize: 18,
+        labelX: portrait ? 46 : compactSkinRow ? 48 : 30,
+        fontSize: portrait ? 14 : compactSkinRow ? 13 : 18,
         fill: skin.fill,
         hitPadding: 4,
         selected: skin.id === this.skinId,
         onClick: () => this.selectSkin(skin.id),
       });
 
-      const previewParts = [
-        this.add.image(-70, 0, skin.bodyTexture).setDisplaySize(28, 28),
-        this.add.image(-53, 0, skin.bodyTexture).setDisplaySize(30, 30),
-        this.add.image(-34, 0, skin.headTexture).setDisplaySize(36, 36),
-      ];
+      const previewParts: Phaser.GameObjects.Image[] = [];
+      if (skin.accessoryTexture) {
+        previewParts.push(
+          this.add.image(-46, 0, skin.accessoryTexture).setDisplaySize(76, 76),
+        );
+      }
+      const previewStartX = compactSkinRow ? -64 : -70;
+      const previewGap = compactSkinRow ? 16 : 17;
+      skin.previewBodyTextures.forEach((texture, bodyIndex) => {
+        const tailScale = bodyIndex === 0 && texture === skin.tailTexture ? skin.tailScale : 1;
+        const size = (compactSkinRow ? 27 : 28) * Math.min(1.15, tailScale);
+        previewParts.push(
+          this.add.image(previewStartX + bodyIndex * previewGap, 0, texture).setDisplaySize(size, size),
+        );
+      });
+      const previewHeadX = previewStartX + skin.previewBodyTextures.length * previewGap;
+      previewParts.push(
+        this.add
+          .image(previewHeadX, 0, skin.headTexture)
+          .setDisplaySize(36 * skin.headScale, 36 * skin.headScale),
+      );
       if (skin.tintWithPlayerColor) {
         for (const part of previewParts) part.setTint(PALETTE.snake);
       }
       if (skin.faceTexture) {
-        previewParts.push(this.add.image(-34, 0, skin.faceTexture).setDisplaySize(36, 36));
+        previewParts.push(
+          this.add
+            .image(previewHeadX, 0, skin.faceTexture)
+            .setDisplaySize(36 * skin.headScale, 36 * skin.headScale),
+        );
       }
       button.container.add(previewParts);
       this.skinButtons.push({ skinId: skin.id, button });
@@ -273,7 +297,7 @@ export class StartScene extends Phaser.Scene {
 
     this.addButton({
       x: CX,
-      y: 430,
+      y: portrait ? 476 : 430,
       width: 380,
       height: 54,
       label: this.nameButtonLabel(),
@@ -288,7 +312,7 @@ export class StartScene extends Phaser.Scene {
       const primaryOnline = primaryMode === "online";
       this.addButton({
         x: CX,
-        y: 514,
+        y: portrait ? 542 : 514,
         width: 390,
         height: 62,
         label: this.primaryPlayLabel(primaryMode),
@@ -298,7 +322,7 @@ export class StartScene extends Phaser.Scene {
       const xs = rowX(CX, 260, 2);
       this.addButton({
         x: xs[0],
-        y: 596,
+        y: portrait ? 608 : 596,
         width: 230,
         height: 50,
         label: primaryOnline ? "Treinar offline" : "Jogar online",
@@ -308,7 +332,7 @@ export class StartScene extends Phaser.Scene {
       });
       this.addButton({
         x: xs[1],
-        y: 596,
+        y: portrait ? 608 : 596,
         width: 230,
         height: 50,
         label: "Mudar perfil",
@@ -322,7 +346,7 @@ export class StartScene extends Phaser.Scene {
     } else {
       this.addButton({
         x: CX,
-        y: 514,
+        y: portrait ? 542 : 514,
         width: 390,
         height: 62,
         label: this.returningPlayer ? "Jogar de novo" : "Jogar",
@@ -331,7 +355,7 @@ export class StartScene extends Phaser.Scene {
       });
       this.addButton({
         x: CX,
-        y: 596,
+        y: portrait ? 608 : 596,
         width: 230,
         height: 50,
         label: "Mudar perfil",

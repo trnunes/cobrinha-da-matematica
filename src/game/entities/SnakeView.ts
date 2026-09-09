@@ -10,7 +10,7 @@ import Phaser from "phaser";
 import type { Point } from "../../core/WorldState";
 import type { NetSnake } from "../../net/protocol";
 import { css, DEPTH, PALETTE, SNAKE_PALETTE, TEXTURE } from "../constants";
-import { getSnakeSkin } from "../skins";
+import { getSnakeBodyVisual, getSnakeSkin, type SnakeSkinVisual } from "../skins";
 import { addText } from "../ui/TextStyles";
 import { lerp, lerpAngle } from "../util";
 import {
@@ -25,6 +25,7 @@ import {
 interface SnakeRender {
   head: Phaser.GameObjects.Image;
   face: Phaser.GameObjects.Image | null;
+  accessory: Phaser.GameObjects.Image | null;
   halo: Phaser.GameObjects.Image | null;
   turboGlow: Phaser.GameObjects.Image;
   shield: Phaser.GameObjects.Image;
@@ -39,8 +40,7 @@ interface SnakeRender {
   currHeading: number;
   length: number;
   color: number;
-  bodyTexture: string;
-  bodyScale: number;
+  skin: SnakeSkinVisual;
   tintWithPlayerColor: boolean;
   isSelf: boolean;
   seen: boolean;
@@ -72,13 +72,19 @@ export class SnakesView {
     const head = this.scene.add
       .image(0, 0, skin.headTexture)
       .setDepth(DEPTH.snakeHead)
-      .setDisplaySize(this.headSize, this.headSize);
+      .setDisplaySize(this.headSize * skin.headScale, this.headSize * skin.headScale);
     if (skin.tintWithPlayerColor) head.setTint(color);
     const face = skin.faceTexture
       ? this.scene.add
           .image(0, 0, skin.faceTexture)
           .setDepth(DEPTH.snakeEyes)
-          .setDisplaySize(this.headSize, this.headSize)
+          .setDisplaySize(this.headSize * skin.headScale, this.headSize * skin.headScale)
+      : null;
+    const accessory = skin.accessoryTexture
+      ? this.scene.add
+          .image(0, 0, skin.accessoryTexture)
+          .setDepth(DEPTH.snakeAccessory)
+          .setDisplaySize(this.bodySize * skin.accessoryScale, this.bodySize * skin.accessoryScale)
       : null;
     const turboGlow = this.scene.add
       .image(0, 0, TEXTURE.particle)
@@ -101,6 +107,7 @@ export class SnakesView {
     return {
       head,
       face,
+      accessory,
       halo: null,
       turboGlow,
       shield,
@@ -115,8 +122,7 @@ export class SnakesView {
       currHeading: snake.heading,
       length: snake.length,
       color,
-      bodyTexture: skin.bodyTexture,
-      bodyScale: skin.bodyScale,
+      skin,
       tintWithPlayerColor: skin.tintWithPlayerColor,
       isSelf: false,
       seen: true,
@@ -192,6 +198,21 @@ export class SnakesView {
 
       r.head.setPosition(headX, headY).setRotation(heading);
       r.face?.setPosition(headX, headY).setRotation(heading);
+      if (r.accessory) {
+        const accessoryIndex = Math.min(r.skin.accessorySegmentIndex, segs.length - 1);
+        const accessorySegment = segs[accessoryIndex];
+        const previousAccessorySegment = psegs[accessoryIndex] ?? accessorySegment;
+        const accessoryX = lerp(previousAccessorySegment.x, accessorySegment.x, alpha);
+        const accessoryY = lerp(previousAccessorySegment.y, accessorySegment.y, alpha);
+        const towardHeadIndex = Math.max(0, accessoryIndex - 1);
+        const towardHeadSegment = segs[towardHeadIndex] ?? accessorySegment;
+        const previousTowardHead = psegs[towardHeadIndex] ?? towardHeadSegment;
+        const towardHeadX = lerp(previousTowardHead.x, towardHeadSegment.x, alpha);
+        const towardHeadY = lerp(previousTowardHead.y, towardHeadSegment.y, alpha);
+        r.accessory
+          .setPosition(accessoryX, accessoryY)
+          .setRotation(Math.atan2(towardHeadY - accessoryY, towardHeadX - accessoryX));
+      }
       r.label.setPosition(headX, headY - this.headSize * 0.8);
       if (r.halo) r.halo.setPosition(headX, headY);
       if (r.turboActive) {
@@ -228,6 +249,16 @@ export class SnakesView {
         }
         sprite.setVisible(true);
         sprite.setPosition(x, y);
+        const bodyVisual = getSnakeBodyVisual(r.skin, i - 1, bodyCount);
+        if (sprite.texture.key !== bodyVisual.texture) sprite.setTexture(bodyVisual.texture);
+        sprite.setDisplaySize(this.bodySize * bodyVisual.scale, this.bodySize * bodyVisual.scale);
+        if (r.skin.rotateBody) {
+          const towardHeadSegment = segs[i - 1];
+          const previousTowardHead = psegs[Math.min(i - 1, psegs.length - 1)] ?? towardHeadSegment;
+          const towardHeadX = lerp(previousTowardHead.x, towardHeadSegment.x, alpha);
+          const towardHeadY = lerp(previousTowardHead.y, towardHeadSegment.y, alpha);
+          sprite.setRotation(Math.atan2(towardHeadY - y, towardHeadX - x));
+        }
         sprite.setDepth(DEPTH.snakeBody + (segs.length - i));
       }
       for (let j = bodyCount; j < r.bodies.length; j++) r.bodies[j].setVisible(false);
@@ -238,7 +269,7 @@ export class SnakesView {
   pulse(id: string): void {
     const r = this.renders.get(id);
     if (!r) return;
-    const base = this.headSize;
+    const base = this.headSize * r.skin.headScale;
     this.scene.tweens.add({
       targets: r.face ? [r.head, r.face] : [r.head],
       displayWidth: base * 1.18,
@@ -256,9 +287,9 @@ export class SnakesView {
   private ensureBodies(r: SnakeRender, count: number): void {
     while (r.bodies.length < count) {
       const sprite = this.scene.add
-        .image(0, 0, r.bodyTexture)
+        .image(0, 0, r.skin.bodyTexture)
         .setDepth(DEPTH.snakeBody)
-        .setDisplaySize(this.bodySize * r.bodyScale, this.bodySize * r.bodyScale);
+        .setDisplaySize(this.bodySize * r.skin.bodyScale, this.bodySize * r.skin.bodyScale);
       if (r.tintWithPlayerColor) sprite.setTint(r.color);
       r.bodies.push(sprite);
     }
@@ -267,6 +298,7 @@ export class SnakesView {
   private destroyRender(r: SnakeRender): void {
     r.head.destroy();
     r.face?.destroy();
+    r.accessory?.destroy();
     r.halo?.destroy();
     r.turboGlow.destroy();
     r.shield.destroy();

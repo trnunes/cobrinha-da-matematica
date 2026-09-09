@@ -17,7 +17,8 @@ export type Operator = "+" | "-" | "×";
 /** What kind of question the periodic challenge poses. */
 export type ChallengeKind = "math" | "letters" | "english";
 /** Visual appearance only; it never changes simulation or collision behavior. */
-export type SnakeSkinId = "classic" | "orange" | "green";
+export const SNAKE_SKIN_IDS = ["classic", "orange", "green", "colorful", "arms"] as const;
+export type SnakeSkinId = (typeof SNAKE_SKIN_IDS)[number];
 export type WallMode = "soft" | "deadly";
 export type DeathReason = "wall" | "self" | "snake" | "quit" | "shot";
 export type ChallengePhase = "idle" | "active";

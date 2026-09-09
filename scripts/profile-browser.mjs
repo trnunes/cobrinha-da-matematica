@@ -9,11 +9,17 @@ const port = Number(args.get("--port") ?? 9230);
 const url = args.get("--url") ?? "http://127.0.0.1:4173/";
 const seconds = Number(args.get("--seconds") ?? 15);
 const cpuRate = Number(args.get("--cpu") ?? 1);
+const viewportWidth = Number(args.get("--width") ?? 390);
+const viewportHeight = Number(args.get("--height") ?? 844);
 const collectCpuProfile = args.get("--profiler") === "true";
 const screenshot = args.get("--screenshot") ?? null;
 const click = (args.get("--click") ?? "").split(",").map(Number);
 const autoplay = args.get("--autoplay") === "true";
 const mode = args.get("--mode") === "offline" ? "offline" : "online";
+const requestedSkin = args.get("--skin") ?? "classic";
+const skin = ["classic", "orange", "green", "colorful", "arms"].includes(requestedSkin)
+  ? requestedSkin
+  : "classic";
 const deterministicSeed = Number(args.get("--seed"));
 
 const pages = await fetch(`http://127.0.0.1:${port}/json/list`).then((res) => res.json());
@@ -66,8 +72,8 @@ if (collectCpuProfile) {
 }
 await command("Emulation.setCPUThrottlingRate", { rate: cpuRate });
 await command("Emulation.setDeviceMetricsOverride", {
-  width: 390,
-  height: 844,
+  width: viewportWidth,
+  height: viewportHeight,
   deviceScaleFactor: 1,
   mobile: true,
 });
@@ -95,7 +101,7 @@ await evaluate(`(() => {
   localStorage.setItem("cobrinha-last-play-mode", "${mode}");
   localStorage.setItem("cobrinha-player-age", "7");
   localStorage.setItem("cobrinha-player-mode", "math");
-  localStorage.setItem("cobrinha-player-skin", "classic");
+  localStorage.setItem("cobrinha-player-skin", "${skin}");
   location.reload();
 })()`);
 await delay(2500);
